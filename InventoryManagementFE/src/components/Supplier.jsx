@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, Edit, Trash2 } from 'lucide-react';
 import { ActionButton, ActionGroup } from './ActionButtons';
+import SupplierInvoice from './SupplierInvoice';
 
 const SupplierPage = () => {
+  const [supplierSubTab, setSupplierSubTab] = useState('items'); // 'items' | 'invoice'
   // State for current step (1: Supplier Details, 2: Add Items)
   const [currentStep, setCurrentStep] = useState(1);
   
@@ -386,6 +388,7 @@ const SupplierPage = () => {
   // Select a supplier and load their items
   const selectSupplier = (supplier) => {
     setSelectedSupplier(supplier);
+    setSupplierSubTab('items');
     setCurrentStep(2);
   };
 
@@ -519,6 +522,7 @@ const SupplierPage = () => {
   // Finish and reset
   const finishAndReset = () => {
     setCurrentStep(1);
+    setSupplierSubTab('items');
     setIsAddingNew(false);
     setSelectedSupplier(null);
     setCurrentSupplier({
@@ -1324,12 +1328,14 @@ const SupplierPage = () => {
           </div>
 
           <div style={styles.buttonGroup}>
-            <button 
-              style={{ ...styles.button, ...styles.primaryButton }}
-              onClick={openItemPopup}
-            >
-              + Add Item
-            </button>
+            {supplierSubTab === 'items' && (
+              <button 
+                style={{ ...styles.button, ...styles.primaryButton }}
+                onClick={openItemPopup}
+              >
+                + Add Item
+              </button>
+            )}
             <button 
               style={{ ...styles.button, ...styles.successButton }}
               onClick={finishAndReset}
@@ -1362,6 +1368,49 @@ const SupplierPage = () => {
           </div>
         )}
 
+        {/* Sub-tabs inside selected supplier: Items | Supplier Invoice */}
+        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid #334155', paddingBottom: '12px' }}>
+          <button
+            type="button"
+            onClick={() => setSupplierSubTab('items')}
+            style={{
+              padding: '9px 18px',
+              borderRadius: '8px',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '14px',
+              backgroundColor: supplierSubTab === 'items' ? '#2563eb' : '#1e293b',
+              color: supplierSubTab === 'items' ? '#fff' : '#94a3b8',
+            }}
+          >
+            Supplied Items
+          </button>
+          <button
+            type="button"
+            onClick={() => setSupplierSubTab('invoice')}
+            style={{
+              padding: '9px 18px',
+              borderRadius: '8px',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '14px',
+              backgroundColor: supplierSubTab === 'invoice' ? '#2563eb' : '#1e293b',
+              color: supplierSubTab === 'invoice' ? '#fff' : '#94a3b8',
+            }}
+          >
+            Supplier Invoice
+          </button>
+        </div>
+
+        {supplierSubTab === 'invoice' ? (
+          <SupplierInvoice
+            selectedSupplier={selectedSupplier}
+            suppliers={suppliers}
+            onStockUpdated={fetchSuppliers}
+          />
+        ) : (
         <div style={styles.tableContainer}>
           <table style={styles.table}>
             <thead>
@@ -1443,6 +1492,7 @@ const SupplierPage = () => {
             </tbody>
           </table>
         </div>
+        )}
       </div>
     );
   };

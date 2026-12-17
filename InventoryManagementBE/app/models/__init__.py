@@ -8,6 +8,7 @@ from app.models.product import Product
 from app.models.quotation import Quotation, QuotationItem
 from app.models.service import Service, ServiceBillItem
 from app.models.supplier import Supplier, Item
+from app.models.supplier_invoice import SupplierInvoice, SupplierInvoiceItem
 from app.models.usertype import UserType
 from app.models.enquiry import Enquiry
 from app.models.salary import SalaryStructure, Payroll
@@ -32,6 +33,8 @@ __all__ = [
     'ServiceBillItem',
     'Supplier',
     'Item',
+    'SupplierInvoice',
+    'SupplierInvoiceItem',
     'UserType',
     'Enquiry',
     'SalaryStructure',

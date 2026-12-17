@@ -89,6 +89,32 @@ def create_app():
                 from app.models.customer import Customer
                 Customer.__table__.create(db.engine, checkfirst=True)
                 print("[+] Created customers table")
+            if 'supplier_invoices' not in inspector.get_table_names():
+                from app.models.supplier_invoice import SupplierInvoice, SupplierInvoiceItem
+                SupplierInvoice.__table__.create(db.engine, checkfirst=True)
+                SupplierInvoiceItem.__table__.create(db.engine, checkfirst=True)
+                print("[+] Created supplier_invoices and supplier_invoice_items tables")
+
+            table_migrations = {
+                'products': [
+                    ('per', "VARCHAR(50) DEFAULT 'Nos'"),
+                    ('total', 'FLOAT DEFAULT 0'),
+                    ('disc_percent', 'FLOAT DEFAULT 0'),
+                    ('disc_amt', 'FLOAT DEFAULT 0'),
+                ],
+                'bill_items': [
+                    ('disc_percent', 'FLOAT DEFAULT 0'),
+                    ('disc_amt', 'FLOAT DEFAULT 0'),
+                ],
+            }
+            for tbl_name, cols_to_add in table_migrations.items():
+                if tbl_name in inspector.get_table_names():
+                    existing_cols = [c['name'] for c in inspector.get_columns(tbl_name)]
+                    with db.engine.begin() as conn:
+                        for col_name, col_type in cols_to_add:
+                            if col_name not in existing_cols:
+                                conn.execute(text(f"ALTER TABLE {tbl_name} ADD COLUMN {col_name} {col_type}"))
+                                print(f"[+] Added column {col_name} to {tbl_name} table")
         except Exception as e:
             print(f"Migration check info: {e}")
 
@@ -97,6 +123,7 @@ def create_app():
     from app.routes.product_routes import product_bp
     from app.routes.billing_routes import billing_bp
     from app.routes.supplier_routes import supplier_bp
+    from app.routes.supplier_invoice_routes import supplier_invoice_bp
     from app.routes.quotation_routes import quotation_bp
     from app.routes.invoice_routes import invoice_bp
     from app.routes.service_routes import service_bp
@@ -116,6 +143,7 @@ def create_app():
     app.register_blueprint(product_bp, url_prefix="/api")
     app.register_blueprint(billing_bp, url_prefix="/api")
     app.register_blueprint(supplier_bp)
+    app.register_blueprint(supplier_invoice_bp, url_prefix="/api")
     app.register_blueprint(quotation_bp, url_prefix='/api')
     app.register_blueprint(invoice_bp, url_prefix='/api')
     app.register_blueprint(service_bp)

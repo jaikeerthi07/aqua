@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { 
   Plus, Download, Upload, Trash2, Save, Search, RefreshCw, 
-  X, CheckCircle, Clock, ChevronLeft, ChevronRight,
+  X, CheckCircle, Clock, ChevronLeft, ChevronRight, ChevronDown,
   Edit, Eye, Hash
 } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -15,9 +15,29 @@ const API_URL = "http://localhost:5000/api/products";
 const SUPPLIER_API_URL = "http://localhost:5000/api";
 const BILLING_API_URL = "http://localhost:5000/api/billing";
 
+const PRODUCT_TYPES = [
+  "Food",
+  "Toys",
+  "Motor",
+  "Light",
+  "Filter",
+  "Plant",
+  "Stone",
+  "Net",
+  "Acid",
+  "Bowl",
+  "Tank",
+  "Cabinet",
+  "Scrubber",
+  "Magnet Cleaner",
+  "Syfun",
+  "Sponge",
+];
+
 export default function ItemsPage() {
   const [items, setItems] = useState([]);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
@@ -25,6 +45,8 @@ export default function ItemsPage() {
   // Edit modal state
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const typeDropdownRef = useRef(null);
 
   // View modal state
   const [showViewModal, setShowViewModal] = useState(false);
@@ -56,7 +78,18 @@ export default function ItemsPage() {
 
   // ================= LOAD FROM BACKEND =================
   useEffect(() => {
-    loadProducts(1);
+    loadProducts(1, typeFilter);
+  }, [typeFilter]);
+
+  // Close Type combobox dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (typeDropdownRef.current && !typeDropdownRef.current.contains(event.target)) {
+        setShowTypeDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   // Reset to first page when search changes
@@ -94,10 +127,11 @@ export default function ItemsPage() {
     setMessage({ type, text });
   };
 
-  const loadProducts = async (page = 1) => {
+  const loadProducts = async (page = 1, activeType = typeFilter) => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}?page=${page}&per_page=${itemsPerPage}`);
+      const typeParam = activeType ? `&type=${encodeURIComponent(activeType)}` : "";
+      const res = await fetch(`${API_URL}?page=${page}&per_page=${itemsPerPage}${typeParam}`);
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       
       const data = await res.json();
@@ -233,13 +267,12 @@ export default function ItemsPage() {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                name: existingItem.name,
-                model: existingItem.model || "",
+                description: existingItem.description || existingItem.name,
                 type: existingItem.type || "",
-                watts: existingItem.watts || "",
-                buyPrice: existingItem.buyPrice || 0,
-                sellPrice: existingItem.sellPrice || 0,
-                quantity: newQty,
+                per: existingItem.per || "Nos",
+                rate: existingItem.rate ?? existingItem.sellPrice ?? 0,
+                discPercent: existingItem.discPercent ?? 0,
+                qty: newQty,
               }),
             });
 
@@ -252,13 +285,13 @@ export default function ItemsPage() {
             const supplyQty = parseInt(supplyItem.quantity) || 1;
             
             const newItem = {
-              name: supplyItem.name,
-              model: supplyItem.model || "",
+              description: supplyItem.name,
               type: supplyItem.type || "",
-              watts: supplyItem.watts || "",
+              per: supplyItem.per || "Nos",
+              rate: parseFloat(supplyItem.sell_price || supplyItem.sellPrice || 0),
               buyPrice: parseFloat(supplyItem.buy_price || supplyItem.buyPrice || 0),
-              sellPrice: parseFloat(supplyItem.sell_price || supplyItem.sellPrice || 0),
-              quantity: supplyQty,
+              qty: supplyQty,
+              discPercent: 0,
             };
 
             console.log('Creating new product:', newItem);
@@ -448,33 +481,60 @@ export default function ItemsPage() {
     }
   };
 
-  // ================= CALCULATE AMOUNT =================
-  const calculateAmount = (item) => {
-    const sell = parseFloat(item.sellPrice) || 0;
-    const qty = parseInt(item.quantity) || 0;
-    const amount = (sell * qty).toFixed(2);
+  // ================= CALCULATE PRODUCT TOTALS =================
+  const calculateAmount = (item, changedField = null) => {
+    const qtyVal = parseInt(item.qty !== undefined ? item.qty : item.quantity, 10);
+    const qty = isNaN(qtyVal) ? 0 : Math.max(0, qtyVal);
+    const rateVal = parseFloat(item.rate !== undefined ? item.rate : item.sellPrice);
+    const rate = isNaN(rateVal) ? 0 : Math.max(0, rateVal);
+    const total = +(qty * rate).toFixed(2);
 
-    return { 
-      ...item, 
+    let discPercent = parseFloat(item.discPercent ?? 0);
+    if (isNaN(discPercent) || discPercent < 0) discPercent = 0;
+    if (discPercent > 100) discPercent = 100;
+
+    let discAmt = parseFloat(item.discAmt ?? 0);
+    if (isNaN(discAmt) || discAmt < 0) discAmt = 0;
+
+    if (changedField === "discAmt") {
+      discAmt = Math.min(discAmt, total);
+      discPercent = total > 0 ? +((discAmt / total) * 100).toFixed(2) : 0;
+    } else {
+      discAmt = +((total * discPercent) / 100).toFixed(2);
+    }
+
+    const amount = Math.max(0, total - discAmt).toFixed(2);
+    const description = item.description !== undefined ? item.description : (item.name || "");
+
+    return {
+      ...item,
+      description,
+      name: description,
+      type: item.type !== undefined ? item.type : "",
+      per: item.per !== undefined ? item.per : "Nos",
+      qty: item.qty !== undefined ? item.qty : (item.quantity ?? qty),
+      quantity: qty,
+      rate: item.rate !== undefined ? item.rate : (item.sellPrice ?? rate),
+      sellPrice: rate,
+      total: total.toFixed(2),
+      discPercent: changedField === "discPercent" ? item.discPercent : discPercent,
+      discAmt: changedField === "discAmt" ? item.discAmt : discAmt.toFixed(2),
       amount,
-      buyPrice: parseFloat(item.buyPrice) || 0,
-      sellPrice: sell,
-      quantity: qty
     };
   };
 
   // ================= DUPLICATE CHECK =================
   const isSameProduct = (a, b) => {
-    const aBuyPrice = parseFloat(a.buyPrice || a.buy_price || 0);
-    const bBuyPrice = parseFloat(b.buyPrice || b.buy_price || 0);
-    
-    return (
-      a.name?.toLowerCase() === b.name?.toLowerCase() &&
-      a.model?.toLowerCase() === (b.model || '').toLowerCase() &&
-      a.type?.toLowerCase() === (b.type || '').toLowerCase() &&
-      parseFloat(a.watts || 0) === parseFloat(b.watts || 0) &&
-      aBuyPrice === bBuyPrice
-    );
+    const aDesc = (a.description || a.name || "").trim().toLowerCase();
+    const bDesc = (b.description || b.name || "").trim().toLowerCase();
+    const aType = (a.type || "").trim().toLowerCase();
+    const bType = (b.type || "").trim().toLowerCase();
+    const aPer = (a.per || "Nos").trim().toLowerCase();
+    const bPer = (b.per || "Nos").trim().toLowerCase();
+    const aRate = parseFloat(a.rate ?? a.sellPrice ?? 0);
+    const bRate = parseFloat(b.rate ?? b.sellPrice ?? 0);
+
+    return aDesc === bDesc && aType === bType && aPer === bPer && Math.abs(aRate - bRate) < 0.01;
   };
 
   // ================= VIEW & EDIT ITEM FUNCTIONS =================
@@ -484,51 +544,68 @@ export default function ItemsPage() {
   };
 
   const handleEditClick = (item) => {
-    setEditingItem({ ...item });
+    setEditingItem(calculateAmount({
+      ...item,
+      description: item.description || item.name || "",
+      type: item.type || "",
+      qty: item.qty ?? item.quantity ?? 0,
+      rate: item.rate ?? item.sellPrice ?? 0,
+      per: item.per || "Nos",
+      discPercent: item.discPercent ?? 0,
+      discAmt: item.discAmt ?? 0,
+    }));
+    setShowTypeDropdown(false);
     setShowEditModal(true);
   };
 
   const handleEditChange = (field, value) => {
     setEditingItem(prev => {
       const updated = { ...prev, [field]: value };
-      return calculateAmount(updated);
+      return calculateAmount(updated, field);
     });
   };
 
   const handleEditSave = async () => {
     if (!editingItem) return;
 
-    // Validate required fields
-    if (!editingItem.name || editingItem.name.trim() === '') {
-      showMessage("error", "Product name is required");
+    const description = (editingItem.description ?? editingItem.name ?? "").trim();
+    if (!description) {
+      showMessage("error", "Description of Goods is required");
       return;
     }
 
     setSaving(true);
     try {
-      // Prepare the data for API - ensure all fields are properly formatted
+      const qty = parseInt(editingItem.qty ?? editingItem.quantity, 10) || 0;
+      const rate = parseFloat(editingItem.rate ?? editingItem.sellPrice) || 0;
+      const total = +(qty * rate).toFixed(2);
+      const discPercent = parseFloat(editingItem.discPercent) || 0;
+      const discAmt = parseFloat(editingItem.discAmt) || 0;
+
       const productData = {
-        name: editingItem.name.trim(),
-        model: editingItem.model?.trim() || "",
-        type: editingItem.type?.trim() || "",
-        watts: editingItem.watts?.toString() || "", // Keep as watts in API
-        buyPrice: parseFloat(editingItem.buyPrice) || 0,
-        sellPrice: parseFloat(editingItem.sellPrice) || 0,
-        quantity: parseInt(editingItem.quantity) || 0,
+        description,
+        name: description,
+        type: (editingItem.type || "").trim(),
+        qty,
+        quantity: qty,
+        rate,
+        sellPrice: rate,
+        per: (editingItem.per || "Nos").trim() || "Nos",
+        total,
+        discPercent,
+        discAmt,
       };
 
       console.log('Saving product data:', productData);
 
       let response;
       if (editingItem.isNew) {
-        // Create new product
         response = await fetch(API_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(productData),
         });
       } else {
-        // Update existing product
         response = await fetch(`${API_URL}/${editingItem.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -550,10 +627,10 @@ export default function ItemsPage() {
       console.log('Product saved successfully:', savedProduct);
 
       showMessage("success", `Item ${editingItem.isNew ? 'created' : 'updated'} successfully!`);
+      setShowTypeDropdown(false);
       setShowEditModal(false);
       setEditingItem(null);
-      
-      // Reload products to show the new/updated item
+
       await loadProducts(currentPage);
       
     } catch (err) {
@@ -566,20 +643,21 @@ export default function ItemsPage() {
 
   // ================= ADD NEW ITEM =================
   const handleAddNewItem = () => {
-    // Create a new empty item with default values
     const newItem = calculateAmount({
       id: `new-${Date.now()}`,
+      description: "",
       name: "",
-      model: "",
       type: "",
-      watts: "", // This will be displayed as Warranty
-      buyPrice: "",
-      sellPrice: "",
-      quantity: "",
+      qty: "",
+      rate: "",
+      per: "Nos",
+      total: "0.00",
+      discPercent: 0,
+      discAmt: "0.00",
+      amount: "0.00",
       isNew: true,
     });
     
-    console.log('Creating new item:', newItem);
     setEditingItem(newItem);
     setShowEditModal(true);
   };
@@ -629,17 +707,26 @@ export default function ItemsPage() {
         productsArray = data;
       }
 
-      const exportData = productsArray.map(item => ({
-        'ID': item.id || '',
-        'Name': item.name || '',
-        'Model': item.model || '',
-        'Type': item.type || '',
-        'Warranty': item.watts || '', // Changed from 'Watts' to 'Warranty'
-        'Buy Price': item.buyPrice || 0,
-        'Sell Price': item.sellPrice || 0,
-        'Quantity': item.quantity || 0,
-        'Amount': (item.sellPrice * item.quantity).toFixed(2) || '0.00'
-      }));
+      const exportData = productsArray.map((item, idx) => {
+        const qty = parseInt(item.qty ?? item.quantity ?? 0, 10);
+        const rate = parseFloat(item.rate ?? item.sellPrice ?? 0);
+        const total = parseFloat(item.total ?? (qty * rate));
+        const discPercent = parseFloat(item.discPercent ?? 0);
+        const discAmt = parseFloat(item.discAmt ?? 0);
+        const amount = parseFloat(item.amount ?? Math.max(0, total - discAmt));
+        return {
+          'Sno.': idx + 1,
+          'Description of Goods': item.description || item.name || '',
+          'Type': item.type || '',
+          'Qty': qty,
+          'Rate': rate.toFixed(2),
+          'Per': item.per || 'Nos',
+          'Total': total.toFixed(2),
+          'Disc%': discPercent.toFixed(2),
+          'DiscAmt': discAmt.toFixed(2),
+          'Amount': amount.toFixed(2),
+        };
+      });
 
       const worksheet = leftAlignWorksheet(XLSX.utils.json_to_sheet(exportData));
       const workbook = XLSX.utils.book_new();
@@ -687,31 +774,44 @@ export default function ItemsPage() {
 
         // Process each row and map to our data structure
         const processedItems = jsonData.map((row, index) => {
-          // Try different possible column names
-          const name = row['Name'] || row['name'] || row['Product'] || row['product'] || '';
-          const model = row['Model'] || row['model'] || '';
-          const type = row['Type'] || row['type'] || '';
-          const warranty = row['Warranty'] || row['watts'] || row['Warranty'] || row['Warranty Period'] || '';
-          const buyPrice = parseFloat(row['Buy Price'] || row['buyPrice'] || row['Buy Price'] || row['BuyPrice'] || 0);
-          const sellPrice = parseFloat(row['Sell Price'] || row['sellPrice'] || row['Sell Price'] || row['SellPrice'] || 0);
-          const quantity = parseInt(row['Quantity'] || row['quantity'] || row['Qty'] || 0);
+          const description = (
+            row['Description of Goods'] || row['Description of Goods.'] ||
+            row['Description'] || row['description'] ||
+            row['Name'] || row['name'] || row['Product'] || row['product'] || ''
+          ).toString().trim();
+          const type = (row['Type'] || row['type'] || row['Category'] || '').toString().trim();
+          const qty = parseInt(row['Qty'] ?? row['qty'] ?? row['Quantity'] ?? row['quantity'] ?? 0, 10) || 0;
+          const rate = parseFloat(row['Rate'] ?? row['Rate.'] ?? row['rate'] ?? row['Sell Price'] ?? row['sellPrice'] ?? 0) || 0;
+          const per = (row['Per'] || row['per'] || row['Unit'] || 'Nos').toString().trim() || 'Nos';
+          const total = +(qty * rate).toFixed(2);
+          const discPercent = parseFloat(row['Disc%'] ?? row['discPercent'] ?? row['disc_percent'] ?? 0) || 0;
+          const rawDiscAmt = row['DiscAmt'] ?? row['discAmt'] ?? row['disc_amt'];
+          const discAmt = rawDiscAmt !== undefined && rawDiscAmt !== ''
+            ? parseFloat(rawDiscAmt) || 0
+            : +((total * discPercent) / 100).toFixed(2);
+          const amount = +Math.max(0, total - discAmt).toFixed(2);
 
           return {
             id: `import-${Date.now()}-${index}`,
-            name,
-            model,
+            description,
+            name: description,
             type,
-            watts: warranty,
-            buyPrice,
-            sellPrice,
-            quantity,
+            qty,
+            quantity: qty,
+            rate,
+            sellPrice: rate,
+            per,
+            total,
+            discPercent,
+            discAmt,
+            amount,
             isNew: true,
-            selected: true, // Default selected for import
+            selected: true,
           };
-        }).filter(item => item.name); // Only keep items with a name
+        }).filter(item => item.description);
 
         if (processedItems.length === 0) {
-          showMessage("error", "No valid items found in the file. Please ensure 'Name' column exists.");
+          showMessage("error", "No valid items found in the file. Please ensure 'Description of Goods' or 'Name' column exists.");
           return;
         }
 
@@ -762,28 +862,24 @@ export default function ItemsPage() {
           );
 
           if (existingItem) {
-            // Check if sell price is 0 or same as existing
-            const importSellPrice = parseFloat(importItem.sellPrice) || 0;
-            const existingSellPrice = parseFloat(existingItem.sellPrice) || 0;
-            
-            // If sell price is 0 or matches existing, just add quantity
-            if (importSellPrice === 0 || Math.abs(importSellPrice - existingSellPrice) < 0.01) {
-              // Update quantity only
-              const importQty = parseInt(importItem.quantity) || 0;
-              const currentQty = parseInt(existingItem.quantity) || 0;
+            const importRate = parseFloat(importItem.rate ?? importItem.sellPrice) || 0;
+            const existingRate = parseFloat(existingItem.rate ?? existingItem.sellPrice) || 0;
+
+            if (importRate === 0 || Math.abs(importRate - existingRate) < 0.01) {
+              const importQty = parseInt(importItem.qty ?? importItem.quantity, 10) || 0;
+              const currentQty = parseInt(existingItem.qty ?? existingItem.quantity, 10) || 0;
               const newQty = currentQty + importQty;
-              
+
               const updateRes = await fetch(`${API_URL}/${existingItem.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  name: existingItem.name,
-                  model: existingItem.model || "",
+                  description: existingItem.description || existingItem.name,
                   type: existingItem.type || "",
-                  watts: existingItem.watts || "",
-                  buyPrice: existingItem.buyPrice || 0,
-                  sellPrice: existingItem.sellPrice || 0,
-                  quantity: newQty,
+                  per: existingItem.per || "Nos",
+                  rate: existingRate,
+                  discPercent: existingItem.discPercent || 0,
+                  qty: newQty,
                 }),
               });
 
@@ -793,15 +889,14 @@ export default function ItemsPage() {
                 skipped++;
               }
             } else {
-              // Different sell price - create as new item
               const newItem = {
-                name: importItem.name,
-                model: importItem.model || "",
+                description: importItem.description || importItem.name,
                 type: importItem.type || "",
-                watts: importItem.watts || "",
-                buyPrice: parseFloat(importItem.buyPrice) || 0,
-                sellPrice: importSellPrice,
-                quantity: parseInt(importItem.quantity) || 0,
+                per: importItem.per || "Nos",
+                rate: importRate,
+                qty: parseInt(importItem.qty ?? importItem.quantity, 10) || 0,
+                discPercent: parseFloat(importItem.discPercent) || 0,
+                discAmt: parseFloat(importItem.discAmt) || 0,
               };
 
               const createRes = await fetch(API_URL, {
@@ -817,15 +912,14 @@ export default function ItemsPage() {
               }
             }
           } else {
-            // Create new product
             const newItem = {
-              name: importItem.name,
-              model: importItem.model || "",
+              description: importItem.description || importItem.name,
               type: importItem.type || "",
-              watts: importItem.watts || "",
-              buyPrice: parseFloat(importItem.buyPrice) || 0,
-              sellPrice: parseFloat(importItem.sellPrice) || 0,
-              quantity: parseInt(importItem.quantity) || 0,
+              per: importItem.per || "Nos",
+              rate: parseFloat(importItem.rate ?? importItem.sellPrice) || 0,
+              qty: parseInt(importItem.qty ?? importItem.quantity, 10) || 0,
+              discPercent: parseFloat(importItem.discPercent) || 0,
+              discAmt: parseFloat(importItem.discAmt) || 0,
             };
 
             const createRes = await fetch(API_URL, {
@@ -892,12 +986,13 @@ export default function ItemsPage() {
   // ================= PAGINATION FUNCTIONS =================
   const getCurrentPageItems = () => {
     if (search) {
+      const term = search.toLowerCase();
       return items.filter(
         (item) =>
-          item.name?.toLowerCase().includes(search.toLowerCase()) ||
-          item.model?.toLowerCase().includes(search.toLowerCase()) ||
-          item.type?.toLowerCase().includes(search.toLowerCase()) ||
-          String(item.id).includes(search)
+          (item.description || item.name)?.toLowerCase().includes(term) ||
+          item.type?.toLowerCase().includes(term) ||
+          item.per?.toLowerCase().includes(term) ||
+          String(item.id).includes(term)
       );
     }
     return items;
@@ -928,11 +1023,15 @@ export default function ItemsPage() {
 
   // ================= SEARCH =================
   const filteredItems = items.filter(
-    (item) =>
-      item.name?.toLowerCase().includes(search.toLowerCase()) ||
-      item.model?.toLowerCase().includes(search.toLowerCase()) ||
-      item.type?.toLowerCase().includes(search.toLowerCase()) ||
-      String(item.id).toLowerCase().includes(search.toLowerCase())
+    (item) => {
+      const term = search.toLowerCase();
+      return (
+        (item.description || item.name)?.toLowerCase().includes(term) ||
+        item.type?.toLowerCase().includes(term) ||
+        item.per?.toLowerCase().includes(term) ||
+        String(item.id).toLowerCase().includes(term)
+      );
+    }
   );
 
   const currentItems = getCurrentPageItems();
@@ -1366,43 +1465,44 @@ export default function ItemsPage() {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Product ID</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Sno. / ID</div>
                 <div style={{ fontWeight: '600', color: '#f9fafb', fontFamily: 'monospace' }}>#{viewingItem.id}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Type / Category</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Type</div>
                 <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.type || '-'}</div>
               </div>
-              <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Product Name</div>
-                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.name || '-'}</div>
+              <div style={{ ...modalStyles.readOnlyField, gridColumn: '1 / -1' }}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Description of Goods</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.description || viewingItem.name || '-'}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Model</div>
-                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.model || '-'}</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Per (Unit)</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.per || 'Nos'}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Warranty</div>
-                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.watts || '-'}</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Qty</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.qty ?? viewingItem.quantity ?? 0}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Quantity</div>
-                <div style={{ fontWeight: '600', color: '#f9fafb' }}>{viewingItem.quantity ?? 0}</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Rate (₹)</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>₹{parseFloat(viewingItem.rate ?? viewingItem.sellPrice ?? 0).toFixed(2)}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Buy Price (₹)</div>
-                <div style={{ fontWeight: '600', color: '#f9fafb' }}>₹{parseFloat(viewingItem.buyPrice || 0).toFixed(2)}</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Total (₹)</div>
+                <div style={{ fontWeight: '600', color: '#f9fafb' }}>₹{parseFloat(viewingItem.total ?? ((viewingItem.qty ?? viewingItem.quantity ?? 0) * (viewingItem.rate ?? viewingItem.sellPrice ?? 0))).toFixed(2)}</div>
               </div>
               <div style={modalStyles.readOnlyField}>
-                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Sell Price (₹)</div>
-                <div style={{ fontWeight: '600', color: '#34d399' }}>₹{parseFloat(viewingItem.sellPrice || 0).toFixed(2)}</div>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Disc%</div>
+                <div style={{ fontWeight: '600', color: '#fbbf24' }}>{parseFloat(viewingItem.discPercent || 0).toFixed(2)}%</div>
               </div>
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Total Amount (₹)</label>
-              <div style={{ ...modalStyles.readOnlyField, fontWeight: '700', color: '#38bdf8', fontSize: '16px' }}>
-                ₹{parseFloat(viewingItem.amount || 0).toFixed(2)}
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>DiscAmt (₹)</div>
+                <div style={{ fontWeight: '600', color: '#f87171' }}>₹{parseFloat(viewingItem.discAmt || 0).toFixed(2)}</div>
+              </div>
+              <div style={modalStyles.readOnlyField}>
+                <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '4px' }}>Amount (₹)</div>
+                <div style={{ fontWeight: '700', color: '#38bdf8' }}>₹{parseFloat(viewingItem.amount || 0).toFixed(2)}</div>
               </div>
             </div>
 
@@ -1453,87 +1553,189 @@ export default function ItemsPage() {
             </div>
 
             <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Product Name *</label>
+              <label style={modalStyles.label}>Description of Goods *</label>
               <input
                 style={modalStyles.input}
-                value={editingItem.name || ""}
-                onChange={(e) => handleEditChange("name", e.target.value)}
-                placeholder="Enter product name"
+                value={editingItem.description ?? editingItem.name ?? ""}
+                onChange={(e) => handleEditChange("description", e.target.value)}
+                placeholder="e.g. BL771W TOP FILTER WITH MEDIA"
               />
             </div>
 
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Model</label>
-              <input
-                style={modalStyles.input}
-                value={editingItem.model || ""}
-                onChange={(e) => handleEditChange("model", e.target.value)}
-                placeholder="Enter model"
-              />
+            <div style={modalStyles.formGroup} ref={typeDropdownRef}>
+              <label style={modalStyles.label}>Type (Select or Type Manually)</label>
+              <div style={{ position: 'relative' }}>
+                <input
+                  style={{ ...modalStyles.input, paddingRight: '36px' }}
+                  value={editingItem.type ?? ""}
+                  onFocus={() => setShowTypeDropdown(true)}
+                  onChange={(e) => {
+                    handleEditChange("type", e.target.value);
+                    setShowTypeDropdown(true);
+                  }}
+                  placeholder="Select from list or type manually..."
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTypeDropdown((prev) => !prev)}
+                  title="Show product types"
+                  style={{
+                    position: 'absolute',
+                    right: '6px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: '#9ca3af',
+                    cursor: 'pointer',
+                    padding: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  <ChevronDown size={16} />
+                </button>
+
+                {showTypeDropdown && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      backgroundColor: '#111827',
+                      border: '1px solid #374151',
+                      borderRadius: '6px',
+                      maxHeight: '200px',
+                      overflowY: 'auto',
+                      zIndex: 10000,
+                      boxShadow: '0 10px 25px rgba(0, 0, 0, 0.5)',
+                    }}
+                  >
+                    {(() => {
+                      const query = (editingItem.type || "").trim().toLowerCase();
+                      const exactPreset = PRODUCT_TYPES.some((t) => t.toLowerCase() === query);
+                      const matches = !query || exactPreset
+                        ? PRODUCT_TYPES
+                        : PRODUCT_TYPES.filter((t) => t.toLowerCase().includes(query));
+                      const listToShow = matches.length > 0 ? matches : PRODUCT_TYPES;
+
+                      return listToShow.map((t) => (
+                        <div
+                          key={t}
+                          onClick={() => {
+                            handleEditChange("type", t);
+                            setShowTypeDropdown(false);
+                          }}
+                          style={{
+                            padding: '8px 12px',
+                            cursor: 'pointer',
+                            fontSize: '14px',
+                            color: editingItem.type === t ? '#818cf8' : '#f9fafb',
+                            backgroundColor: editingItem.type === t ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
+                            borderBottom: '1px solid #1f2937',
+                          }}
+                        >
+                          {t}
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Type</label>
-              <input
-                style={modalStyles.input}
-                value={editingItem.type || ""}
-                onChange={(e) => handleEditChange("type", e.target.value)}
-                placeholder="Enter type"
-              />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>Qty *</label>
+                <input
+                  style={modalStyles.input}
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={editingItem.qty ?? ""}
+                  onChange={(e) => handleEditChange("qty", e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>Rate (₹) *</label>
+                <input
+                  style={modalStyles.input}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editingItem.rate ?? ""}
+                  onChange={(e) => handleEditChange("rate", e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
+
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>Per</label>
+                <input
+                  style={modalStyles.input}
+                  list="per-unit-options"
+                  value={editingItem.per ?? "Nos"}
+                  onChange={(e) => handleEditChange("per", e.target.value)}
+                  placeholder="Nos"
+                />
+                <datalist id="per-unit-options">
+                  <option value="Nos" />
+                  <option value="Pcs" />
+                  <option value="Kg" />
+                  <option value="Gm" />
+                  <option value="Ltr" />
+                  <option value="Box" />
+                  <option value="Pack" />
+                  <option value="Set" />
+                  <option value="Pair" />
+                  <option value="Mtr" />
+                </datalist>
+              </div>
             </div>
 
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Warranty</label>
-              <input
-                style={modalStyles.input}
-                value={editingItem.watts || ""}
-                onChange={(e) => handleEditChange("watts", e.target.value)}
-                placeholder="Enter warranty period"
-              />
-            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>Total (₹)</label>
+                <div style={modalStyles.readOnlyField}>
+                  ₹{parseFloat(editingItem.total || 0).toFixed(2)}
+                </div>
+              </div>
 
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Buy Price (₹)</label>
-              <input
-                style={modalStyles.input}
-                type="number"
-                min="0"
-                step="0.01"
-                value={editingItem.buyPrice || ""}
-                onChange={(e) => handleEditChange("buyPrice", e.target.value)}
-                placeholder="0.00"
-              />
-            </div>
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>Disc%</label>
+                <input
+                  style={modalStyles.input}
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={editingItem.discPercent ?? ""}
+                  onChange={(e) => handleEditChange("discPercent", e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
 
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Sell Price (₹)</label>
-              <input
-                style={modalStyles.input}
-                type="number"
-                min="0"
-                step="0.01"
-                value={editingItem.sellPrice || ""}
-                onChange={(e) => handleEditChange("sellPrice", e.target.value)}
-                placeholder="0.00"
-              />
-            </div>
-
-            <div style={modalStyles.formGroup}>
-              <label style={modalStyles.label}>Quantity</label>
-              <input
-                style={modalStyles.input}
-                type="number"
-                min="0"
-                step="1"
-                value={editingItem.quantity || ""}
-                onChange={(e) => handleEditChange("quantity", e.target.value)}
-                placeholder="0"
-              />
+              <div style={modalStyles.formGroup}>
+                <label style={modalStyles.label}>DiscAmt (₹)</label>
+                <input
+                  style={modalStyles.input}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editingItem.discAmt ?? ""}
+                  onChange={(e) => handleEditChange("discAmt", e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
             </div>
 
             <div style={modalStyles.formGroup}>
               <label style={modalStyles.label}>Amount (₹)</label>
-              <div style={modalStyles.readOnlyField}>
+              <div style={{ ...modalStyles.readOnlyField, color: '#38bdf8', fontWeight: '700', fontSize: '15px' }}>
                 ₹{parseFloat(editingItem.amount || 0).toFixed(2)}
               </div>
             </div>
@@ -1598,8 +1800,8 @@ export default function ItemsPage() {
             ) : (
               <>
                 <p style={{ color: '#9ca3af', marginBottom: '15px' }}>
-                  Select the items you want to import. Items with the same name, model, type, watts, and buy price will be updated (quantity added).
-                  Items with different sell prices will be created as new items.
+                  Select the items you want to import. Items with the same Description of Goods, Per, and Rate will be updated (Qty added).
+                  Items with different rates will be created as new items.
                 </p>
 
                 <div style={{ maxHeight: '400px', overflow: 'auto' }}>
@@ -1614,13 +1816,16 @@ export default function ItemsPage() {
                             style={modalStyles.checkbox}
                           />
                         </th>
-                        <th style={modalStyles.importTh}>Name</th>
-                        <th style={modalStyles.importTh}>Model</th>
+                        <th style={modalStyles.importTh}>Sno.</th>
+                        <th style={modalStyles.importTh}>Description of Goods</th>
                         <th style={modalStyles.importTh}>Type</th>
-                        <th style={modalStyles.importTh}>Warranty</th>
-                        <th style={modalStyles.importTh}>Buy Price</th>
-                        <th style={modalStyles.importTh}>Sell Price</th>
-                        <th style={modalStyles.importTh}>Quantity</th>
+                        <th style={modalStyles.importTh}>Qty</th>
+                        <th style={modalStyles.importTh}>Rate</th>
+                        <th style={modalStyles.importTh}>Per</th>
+                        <th style={modalStyles.importTh}>Total</th>
+                        <th style={modalStyles.importTh}>Disc%</th>
+                        <th style={modalStyles.importTh}>DiscAmt</th>
+                        <th style={modalStyles.importTh}>Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1634,13 +1839,16 @@ export default function ItemsPage() {
                               style={modalStyles.checkbox}
                             />
                           </td>
-                          <td style={modalStyles.importTd}>{item.name || '-'}</td>
-                          <td style={modalStyles.importTd}>{item.model || '-'}</td>
+                          <td style={modalStyles.importTd}>{index + 1}</td>
+                          <td style={modalStyles.importTd}>{item.description || '-'}</td>
                           <td style={modalStyles.importTd}>{item.type || '-'}</td>
-                          <td style={modalStyles.importTd}>{item.watts || '-'}</td>
-                          <td style={modalStyles.importTd}>₹{item.buyPrice.toFixed(2)}</td>
-                          <td style={modalStyles.importTd}>₹{item.sellPrice.toFixed(2)}</td>
-                          <td style={modalStyles.importTd}>{item.quantity}</td>
+                          <td style={modalStyles.importTd}>{item.qty}</td>
+                          <td style={modalStyles.importTd}>₹{Number(item.rate || 0).toFixed(2)}</td>
+                          <td style={modalStyles.importTd}>{item.per || 'Nos'}</td>
+                          <td style={modalStyles.importTd}>₹{Number(item.total || 0).toFixed(2)}</td>
+                          <td style={modalStyles.importTd}>{Number(item.discPercent || 0).toFixed(2)}%</td>
+                          <td style={modalStyles.importTd}>₹{Number(item.discAmt || 0).toFixed(2)}</td>
+                          <td style={modalStyles.importTd}>₹{Number(item.amount || 0).toFixed(2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1870,12 +2078,36 @@ export default function ItemsPage() {
           <Search size={16} style={styles.searchIcon} />
           <input
             type="text"
-            placeholder="Search by ID, name, model, type..."
+            placeholder="Search by Sno., description of goods, type, per..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={styles.searchInput}
           />
         </div>
+        <select
+          value={typeFilter}
+          onChange={(e) => {
+            setTypeFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+          style={{
+            padding: "10px 12px",
+            backgroundColor: "#1f2937",
+            border: "1px solid #374151",
+            color: "#fff",
+            borderRadius: "6px",
+            fontSize: "14px",
+            minWidth: "160px",
+          }}
+        >
+          <option value="">All Types</option>
+          {Array.from(new Set([
+            ...PRODUCT_TYPES,
+            ...items.map((it) => (it.type || "").trim()).filter(Boolean),
+          ])).map((t) => (
+            <option key={t} value={t}>{t}</option>
+          ))}
+        </select>
         <span style={{ color: "#9ca3af", fontSize: "13px" }}>
           {search
             ? `${filteredItems.length} ${filteredItems.length === 1 ? "item" : "items"}`
@@ -1892,15 +2124,16 @@ export default function ItemsPage() {
               <tr>
                 <th style={styles.th}>
                   <Hash size={14} style={{ marginRight: '4px', display: 'inline' }} />
-                  ID
+                  Sno.
                 </th>
-                <th style={styles.th}>Name</th>
-                <th style={styles.th}>Model</th>
+                <th style={styles.th}>Description of Goods</th>
                 <th style={styles.th}>Type</th>
-                <th style={styles.th}>Warranty</th>
-                <th style={styles.th}>Buy Price (₹)</th>
-                <th style={styles.th}>Sell Price (₹)</th>
-                <th style={styles.th}>Quantity</th>
+                <th style={styles.th}>Qty</th>
+                <th style={styles.th}>Rate (₹)</th>
+                <th style={styles.th}>Per</th>
+                <th style={styles.th}>Total (₹)</th>
+                <th style={styles.th}>Disc%</th>
+                <th style={styles.th}>DiscAmt (₹)</th>
                 <th style={styles.th}>Amount (₹)</th>
                 <th style={{ ...styles.th, textAlign: 'center' }}>ACTIONS</th>
               </tr>
@@ -1909,63 +2142,74 @@ export default function ItemsPage() {
             <tbody>
               {currentItems.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={styles.emptyState}>
+                  <td colSpan="11" style={styles.emptyState}>
                     {search ? "No products match your search on this page" : "No products found. Click 'Add New' to get started."}
                   </td>
                 </tr>
               ) : (
-                currentItems.map((item) => (
-                  <tr key={item.id}>
-                    <td style={styles.td}>
-                      <span style={{ fontFamily: 'monospace', color: '#9ca3af' }}>
-                        #{item.id}
-                      </span>
-                      {item.isNew && <span style={{...styles.badge, ...styles.newBadge}}>NEW</span>}
-                    </td>
+                currentItems.map((item, idx) => {
+                  const qty = parseInt(item.qty ?? item.quantity ?? 0, 10);
+                  const rate = parseFloat(item.rate ?? item.sellPrice ?? 0);
+                  const total = parseFloat(item.total ?? (qty * rate));
+                  const discPercent = parseFloat(item.discPercent ?? 0);
+                  const discAmt = parseFloat(item.discAmt ?? 0);
+                  const amount = parseFloat(item.amount ?? Math.max(0, total - discAmt));
+                  const sno = (currentPage - 1) * itemsPerPage + idx + 1;
+                  return (
+                    <tr key={item.id}>
+                      <td style={styles.td}>
+                        <span style={{ fontFamily: 'monospace', color: '#9ca3af' }}>
+                          {sno}
+                        </span>
+                        {item.isNew && <span style={{...styles.badge, ...styles.newBadge}}>NEW</span>}
+                      </td>
+                      
+                      <td style={styles.td}>{item.description || item.name || '-'}</td>
+
+                      <td style={styles.td}>{item.type || '-'}</td>
+                      
+                      <td style={styles.td}>{qty}</td>
+                      
+                      <td style={styles.td}>₹{rate.toFixed(2)}</td>
+                      
+                      <td style={styles.td}>{item.per || 'Nos'}</td>
+                      
+                      <td style={styles.td}>₹{total.toFixed(2)}</td>
+                      
+                      <td style={styles.td}>{discPercent.toFixed(2)}</td>
+                      
+                      <td style={styles.td}>₹{discAmt.toFixed(2)}</td>
+                      
+                      <td style={styles.td}>₹{amount.toFixed(2)}</td>
                     
-                    <td style={styles.td}>{item.name || '-'}</td>
-                    
-                    <td style={styles.td}>{item.model || '-'}</td>
-                    
-                    <td style={styles.td}>{item.type || '-'}</td>
-                    
-                    <td style={styles.td}>{item.watts || '-'}</td>
-                    
-                    <td style={styles.td}>₹{item.buyPrice?.toFixed(2) || '0.00'}</td>
-                    
-                    <td style={styles.td}>₹{item.sellPrice?.toFixed(2) || '0.00'}</td>
-                    
-                    <td style={styles.td}>{item.quantity || 0}</td>
-                    
-                    <td style={styles.td}>₹{parseFloat(item.amount || 0).toFixed(2)}</td>
-                    
-                    <td style={{ ...styles.td, textAlign: 'center' }}>
-                      <ActionGroup>
-                        <ActionButton
-                          variant="view"
-                          onClick={() => handleViewClick(item)}
-                          title="View"
-                        >
-                          <Eye size={15} />
-                        </ActionButton>
-                        <ActionButton
-                          variant="edit"
-                          onClick={() => handleEditClick(item)}
-                          title="Edit"
-                        >
-                          <Edit size={15} />
-                        </ActionButton>
-                        <ActionButton
-                          variant="delete"
-                          onClick={() => handleDelete(item.id)}
-                          title="Delete"
-                        >
-                          <Trash2 size={15} />
-                        </ActionButton>
-                      </ActionGroup>
-                    </td>
-                  </tr>
-                ))
+                      <td style={{ ...styles.td, textAlign: 'center' }}>
+                        <ActionGroup>
+                          <ActionButton
+                            variant="view"
+                            onClick={() => handleViewClick(item)}
+                            title="View"
+                          >
+                            <Eye size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="edit"
+                            onClick={() => handleEditClick(item)}
+                            title="Edit"
+                          >
+                            <Edit size={15} />
+                          </ActionButton>
+                          <ActionButton
+                            variant="delete"
+                            onClick={() => handleDelete(item.id)}
+                            title="Delete"
+                          >
+                            <Trash2 size={15} />
+                          </ActionButton>
+                        </ActionGroup>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

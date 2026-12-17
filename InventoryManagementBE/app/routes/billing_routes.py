@@ -51,6 +51,28 @@ def generate_unique_bill_number():
             return bill_number
 
 
+def _compute_product_item_discount(product, qty, unit_price=None):
+    """Compute item-level discount % and amount for the billed quantity."""
+    rate = float(product.sell_price or 0) if unit_price is None else float(unit_price or 0)
+    gross = round(rate * qty, 2)
+    disc_pct = float(getattr(product, 'disc_percent', 0) or 0)
+    raw_disc_amt = float(getattr(product, 'disc_amt', 0) or 0)
+
+    if disc_pct > 0:
+        disc_amt = round((gross * disc_pct) / 100.0, 2)
+    elif raw_disc_amt > 0:
+        stock_qty = float(product.quantity or 0)
+        per_unit_disc = (raw_disc_amt / stock_qty) if stock_qty > 0 else raw_disc_amt
+        disc_amt = round(min(gross, per_unit_disc * qty), 2)
+        disc_pct = round((disc_amt / gross) * 100.0, 2) if gross > 0 else 0.0
+    else:
+        disc_amt = 0.0
+
+    disc_amt = round(min(max(0.0, disc_amt), gross), 2)
+    item_total = round(max(0.0, gross - disc_amt), 2)
+    return round(disc_pct, 2), disc_amt, item_total
+
+
 # ------------------ SEARCH PRODUCTS FOR BILLING ------------------
 @billing_bp.route("/billing/search-products", methods=["GET"])
 def search_products_for_billing():
@@ -58,7 +80,7 @@ def search_products_for_billing():
     try:
         query = request.args.get('q', '').strip()
         
-        if not query or len(query) < 2:
+        if not query:
             return jsonify([]), 200
             
         # Search in name, model, and type, only show products with stock > 0
@@ -70,15 +92,24 @@ def search_products_for_billing():
             )
         ).filter(Product.quantity > 0).limit(10).all()
         
-        result = [{
-            'id': p.id,
-            'name': p.name,
-            'model': p.model or '',
-            'type': p.type or '',
-            'sellPrice': p.sell_price,
-            'quantity': p.quantity,
-            'inStock': p.quantity > 0
-        } for p in products]
+        result = []
+        for p in products:
+            disc_pct, unit_disc_amt, _ = _compute_product_item_discount(p, 1)
+            result.append({
+                'id': p.id,
+                'name': p.name,
+                'description': p.name,
+                'model': p.model or '',
+                'type': p.type or '',
+                'rate': p.sell_price,
+                'sellPrice': p.sell_price,
+                'per': p.per or 'Nos',
+                'discPercent': disc_pct,
+                'discAmt': float(p.disc_amt or 0),
+                'unitDiscAmt': unit_disc_amt,
+                'quantity': p.quantity,
+                'inStock': p.quantity > 0
+            })
         
         return jsonify(result), 200
         
@@ -103,13 +134,19 @@ def get_product_by_barcode(barcode):
             
         if product.quantity <= 0:
             return jsonify({"error": "Product out of stock"}), 400
-            
+
+        disc_pct, unit_disc_amt, _ = _compute_product_item_discount(product, 1)
+
         return jsonify({
             'id': product.id,
             'name': product.name,
             'model': product.model or '',
             'type': product.type or '',
             'sellPrice': product.sell_price,
+            'per': product.per or 'Nos',
+            'discPercent': disc_pct,
+            'discAmt': float(product.disc_amt or 0),
+            'unitDiscAmt': unit_disc_amt,
             'quantity': product.quantity
         }), 200
         
@@ -301,8 +338,8 @@ def create_bill():
                 db.session.rollback()
                 return jsonify({"error": f"Insufficient stock for {product.name}. Available: {product.quantity}"}), 400
             
-            # Calculate item total with possible discount
-            item_total = product.sell_price * quantity
+            # Calculate item discount and net total from product settings
+            disc_percent, disc_amt, item_total = _compute_product_item_discount(product, quantity)
             
             # Create bill item with status (defaults to 'pending' from model)
             bill_item = BillItem(
@@ -312,16 +349,23 @@ def create_bill():
                 product_type=product.type or '',
                 sell_price=product.sell_price,
                 quantity=quantity,
+                disc_percent=disc_percent,
+                disc_amt=disc_amt,
                 total=item_total
             )
             
-            # Update product quantity
+            # Update product quantity and synced values
             product.quantity -= quantity
+            if hasattr(product, 'calculate_values'):
+                product.calculate_values()
             
             bill.items.append(bill_item)
             items_added.append({
                 'name': product.name,
+                'type': product.type or '',
                 'quantity': quantity,
+                'discPercent': disc_percent,
+                'discAmt': disc_amt,
                 'total': item_total,
                 'status': 'pending'
             })
@@ -650,13 +694,16 @@ def get_all_bills():
                 'companyName': bill.company_name,
                 'companyGST': bill.company_gst,
                 'subtotal': round(bill.subtotal, 2),
+                'productDiscount': round(sum(float(item.disc_amt or 0) for item in bill.items), 2),
                 'discount': round(bill.discount, 2),
+                'discountType': bill.discount_type or 'amount',
                 'tax': round(bill.tax, 2),
                 'total': round(bill.total, 2),
                 'paidAmount': round(bill.paid_amount, 2),
                 'paymentMethod': bill.payment_method,
                 'paymentStatus': bill.payment_status,
                 'itemCount': len(bill.items),
+                'items': [item.to_dict() for item in bill.items],
                 'pendingItems': pending_count,
                 'createdAt': (bill.created_at.isoformat() + 'Z') if bill.created_at else None,
                 'createdBy': bill.created_by,
@@ -696,6 +743,10 @@ def get_bill_by_id(bill_id):
             'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
+            'disc_percent': round(float(item.disc_percent or 0), 2),
+            'disc_amt': round(float(item.disc_amt or 0), 2),
+            'discPercent': round(float(item.disc_percent or 0), 2),
+            'discAmt': round(float(item.disc_amt or 0), 2),
             'total': item.total,
             'item_status': item.item_status
         } for item in bill.items]
@@ -759,6 +810,10 @@ def get_bill_by_number(bill_number):
             'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
+            'disc_percent': round(float(item.disc_percent or 0), 2),
+            'disc_amt': round(float(item.disc_amt or 0), 2),
+            'discPercent': round(float(item.disc_percent or 0), 2),
+            'discAmt': round(float(item.disc_amt or 0), 2),
             'total': item.total,
             'item_status': item.item_status
         } for item in bill.items]
@@ -972,7 +1027,11 @@ def update_bill(bill_id):
                     product.quantity -= quantity
 
                 sell_price = float(item_data.get('sellPrice', item_data.get('sell_price', product.sell_price)) or 0)
-                item_total = sell_price * quantity
+                disc_percent, disc_amt, item_total = _compute_product_item_discount(
+                    product, quantity, unit_price=sell_price
+                )
+                if hasattr(product, 'calculate_values'):
+                    product.calculate_values()
 
                 new_item = BillItem(
                     bill_id=bill.id,
@@ -982,6 +1041,8 @@ def update_bill(bill_id):
                     product_type=item_data.get('productType') or item_data.get('product_type') or product.type or '',
                     sell_price=sell_price,
                     quantity=quantity,
+                    disc_percent=disc_percent,
+                    disc_amt=disc_amt,
                     total=item_total,
                     item_status=item_status
                 )
@@ -1002,6 +1063,10 @@ def update_bill(bill_id):
             'product_type': item.product_type,
             'sell_price': item.sell_price,
             'quantity': item.quantity,
+            'disc_percent': round(float(item.disc_percent or 0), 2),
+            'disc_amt': round(float(item.disc_amt or 0), 2),
+            'discPercent': round(float(item.disc_percent or 0), 2),
+            'discAmt': round(float(item.disc_amt or 0), 2),
             'total': item.total,
             'item_status': item.item_status
         } for item in bill.items]

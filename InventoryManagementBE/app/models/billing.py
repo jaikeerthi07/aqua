@@ -129,6 +129,7 @@ class Bill(db.Model):
             },
             'summary': {
                 'subtotal': round(self.subtotal, 2),
+                'productDiscount': round(sum(float(item.disc_amt or 0) for item in self.items), 2),
                 'discount': round(self.discount, 2),
                 'discountType': self.discount_type,
                 'tax': round(self.tax, 2),
@@ -170,6 +171,8 @@ class BillItem(db.Model):
     product_type = db.Column(db.String(100))
     sell_price = db.Column(db.Float, nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
+    disc_percent = db.Column(db.Float, default=0.0)
+    disc_amt = db.Column(db.Float, default=0.0)
     total = db.Column(db.Float, nullable=False)
     
     # Item Status
@@ -187,6 +190,8 @@ class BillItem(db.Model):
             'productType': self.product_type,
             'sellPrice': round(self.sell_price, 2),
             'quantity': self.quantity,
+            'discPercent': round(float(self.disc_percent or 0), 2),
+            'discAmt': round(float(self.disc_amt or 0), 2),
             'total': round(self.total, 2),
             'itemStatus': self.item_status
         }

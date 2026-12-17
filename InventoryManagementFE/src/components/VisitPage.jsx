@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import api, { API_BASE_URL } from '../utils/api';
+import api, { API_BASE_URL, BASE_URL } from '../utils/api';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
 import { leftAlignWorksheet } from '../utils/exportUtils';
+import { buildBillSheetHTML, buildBillPdfDoc } from '../utils/billTemplate';
 import { ActionButton, ActionGroup } from './ActionButtons';
 import { 
   Search, 
@@ -80,12 +81,12 @@ const VisitBillPage = () => {
   const [whatsappStatus, setWhatsappStatus] = useState({});
   const [deletingBillId, setDeletingBillId] = useState(null);
   
-  // Company/Shop Details from Backend
+  // Company/Shop Details from Backend (default: Lucky Aquarium)
   const [companyDetails, setCompanyDetails] = useState({
-    name: "Avva Inventory",
-    address: "No.71, M.T.H.road (Opp padi post office)",
-    city: "Padi, Chennai - 600 050",
-    phone: "98657 09626",
+    name: "Lucky Aquarium",
+    address: "Kolathur",
+    city: "",
+    phone: "9941525069",
     email: "",
     gst: "",
     logo: null,
@@ -176,10 +177,10 @@ const VisitBillPage = () => {
       } else {
         // Use default company details
         setCompanyDetails({
-          name: "Avva Inventory",
-          address: "No.71, M.T.H.road (Opp padi post office)",
-          city: "Padi, Chennai - 600 050",
-          phone: "98657 09626",
+          name: "Lucky Aquarium",
+          address: "Kolathur",
+          city: "",
+          phone: "9941525069",
           email: "",
           gst: "",
           logo: null,
@@ -191,10 +192,10 @@ const VisitBillPage = () => {
       showMessage("error", "❌ Failed to fetch company details");
       // Use default company details
       setCompanyDetails({
-        name: "Avva Inventory",
-        address: "No.71, M.T.H.road (Opp padi post office)",
-        city: "Padi, Chennai - 600 050",
-        phone: "93423 01582",
+        name: "Lucky Aquarium",
+        address: "Kolathur",
+        city: "",
+        phone: "9941525069",
         email: "",
         gst: "",
         logo: null,
@@ -213,10 +214,10 @@ const VisitBillPage = () => {
       
       const company = response.data;
       setCompanyDetails({
-        name: company.name || "Avva Inventory",
-        address: company.address || "No.71, M.T.H.road (Opp padi post office)",
-        city: company.city || "Padi, Chennai - 600 050",
-        phone: company.phone || "93423 01582",
+        name: company.name || "Lucky Aquarium",
+        address: company.address || "Kolathur",
+        city: company.city || "",
+        phone: company.phone || "9941525069",
         email: company.email || "",
         gst: company.gst_number || company.gst || "",
         logo: company.logo || null,
@@ -321,6 +322,33 @@ const VisitBillPage = () => {
         if (discountType === 'percentage' && subtotal > 0) {
           discountAmount = (subtotal * discountValue) / 100;
         }
+
+        const mappedItems = Array.isArray(bill.items) ? bill.items.map(item => ({
+          id: item.id || item._id,
+          productId: item.productId || item.product_id || item.product,
+          productName: item.productName || item.product_name || item.name || 'Unknown',
+          productModel: item.productModel || item.product_model || item.model || '',
+          productType: item.productType || item.product_type || item.type || '',
+          sellPrice: parseFloat(item.sellPrice ?? item.sell_price ?? item.price ?? 0) || 0,
+          quantity: parseInt(item.quantity ?? item.qty ?? 1, 10) || 0,
+          discPercent: parseFloat(item.discPercent ?? item.disc_percent ?? 0) || 0,
+          discAmt: parseFloat(item.discAmt ?? item.disc_amt ?? 0) || 0,
+          total: parseFloat(item.total ?? item.subtotal ?? 0) || 0,
+        })) : [];
+
+        const productDiscountFromItems = mappedItems.reduce((sum, it) => sum + (parseFloat(it.discAmt) || 0), 0);
+        const productDiscountAmount = mappedItems.length > 0
+          ? productDiscountFromItems
+          : (parseFloat(bill.productDiscount ?? bill.product_discount ?? 0) || 0);
+        const grossSubtotal = mappedItems.length > 0
+          ? mappedItems.reduce((sum, it) => sum + (it.sellPrice * it.quantity), 0)
+          : (subtotal + productDiscountAmount);
+        const productDiscountPercents = [...new Set(
+          mappedItems
+            .filter(it => (it.discPercent || 0) > 0)
+            .map(it => `${Number(it.discPercent.toFixed(2))}%`)
+        )];
+        const totalDiscountAmount = discountAmount + productDiscountAmount;
         
         return {
           id: bill.id || bill._id || Math.random().toString(),
@@ -332,6 +360,10 @@ const VisitBillPage = () => {
           customerAddress: bill.customerAddress || bill.customer_address || bill.customer?.address || '',
           customerType: bill.customerType || bill.customer_type || bill.customer?.type || 'external',
           subtotal: subtotal,
+          grossSubtotal,
+          productDiscountAmount,
+          productDiscountPercents,
+          totalDiscountAmount,
           discountValue: discountValue,
           discountAmount: discountAmount,
           discountType: discountType,
@@ -344,16 +376,7 @@ const VisitBillPage = () => {
           createdAt: bill.createdAt || bill.created_at || bill.date || new Date().toISOString(),
           updatedAt: bill.updatedAt || bill.updated_at,
           createdBy: bill.createdBy || bill.created_by,
-          items: Array.isArray(bill.items) ? bill.items.map(item => ({
-            id: item.id || item._id,
-            productId: item.productId || item.product_id || item.product,
-            productName: item.productName || item.product_name || item.name || 'Unknown',
-            productModel: item.productModel || item.product_model || item.model || '',
-            productType: item.productType || item.product_type || item.type || '',
-            sellPrice: parseFloat(item.sellPrice || item.sell_price || item.price || 0),
-            quantity: parseInt(item.quantity || item.qty || 1),
-            total: parseFloat(item.total || item.subtotal || 0),
-          })) : [],
+          items: mappedItems,
           payments: Array.isArray(bill.payments) ? bill.payments.map(payment => ({
             id: payment.id || payment._id,
             paymentId: payment.paymentId || payment.payment_id,
@@ -407,6 +430,8 @@ const VisitBillPage = () => {
           productType: item.productType || item.product_type || item.type || '',
           sellPrice: parseFloat(item.sellPrice ?? item.sell_price ?? item.price ?? 0) || 0,
           quantity: parseInt(item.quantity ?? item.qty ?? 1, 10) || 0,
+          discPercent: parseFloat(item.discPercent ?? item.disc_percent ?? 0) || 0,
+          discAmt: parseFloat(item.discAmt ?? item.disc_amt ?? 0) || 0,
           total: parseFloat(item.total ?? item.subtotal ?? 0) || 0,
         }))
       : (fallbackBill?.items || []);
@@ -417,6 +442,19 @@ const VisitBillPage = () => {
     if (subtotal === 0 && items.length > 0) {
       subtotal = items.reduce((sum, it) => sum + (parseFloat(it.total) || 0), 0);
     }
+
+    const productDiscountFromItems = items.reduce((sum, it) => sum + (parseFloat(it.discAmt) || 0), 0);
+    const productDiscountAmount = items.length > 0
+      ? productDiscountFromItems
+      : (parseFloat(billData?.productDiscount ?? summary.productDiscount ?? fallbackBill?.productDiscountAmount ?? 0) || 0);
+    const grossSubtotal = items.length > 0
+      ? items.reduce((sum, it) => sum + ((parseFloat(it.sellPrice) || 0) * (parseInt(it.quantity, 10) || 0)), 0)
+      : (subtotal + productDiscountAmount);
+    const productDiscountPercents = [...new Set(
+      items
+        .filter(it => (parseFloat(it.discPercent) || 0) > 0)
+        .map(it => `${Number(parseFloat(it.discPercent).toFixed(2))}%`)
+    )];
 
     const discountValue = parseFloat(
       billData?.discount ?? billData?.discount_amount ?? summary.discount ?? fallbackBill?.discountValue ?? 0
@@ -457,6 +495,10 @@ const VisitBillPage = () => {
       customerAddress: billData?.customerAddress || billData?.customer_address || billData?.customer?.address || fallbackBill?.customerAddress || '',
       customerType: billData?.customerType || billData?.customer_type || billData?.customer?.type || fallbackBill?.customerType || 'external',
       subtotal,
+      grossSubtotal,
+      productDiscountAmount,
+      productDiscountPercents,
+      totalDiscountAmount: discountAmount + productDiscountAmount,
       discountValue,
       discountAmount,
       discountType,
@@ -592,8 +634,52 @@ const VisitBillPage = () => {
     }
   };
 
-  // WhatsApp share function with company details
-  const handleWhatsAppShare = (bill) => {
+  // Build unified A4 Bill payload for Report Print & WhatsApp PDF
+  const getReportBillTemplateData = (processedBill) => ({
+    shopDetails: companyDetails,
+    billNumber: processedBill.billNumber,
+    dateStr: formatDate(processedBill.createdAt),
+    timeStr: formatTime(processedBill.createdAt),
+    customer: {
+      name: processedBill.customerName || 'Walk-in Customer',
+      phone: processedBill.customerPhone || '',
+      email: processedBill.customerEmail || '',
+      address: processedBill.customerAddress || '',
+      gst: processedBill.customerGst || '',
+      type: processedBill.customerType || 'regular',
+    },
+    items: (processedBill.items || []).map(item => ({
+      name: item.productName || item.product_name || 'Unknown',
+      model: item.productModel || item.product_model || '',
+      sellPrice: parseFloat(item.sellPrice ?? item.sell_price ?? 0) || 0,
+      quantity: item.quantity || 0,
+      discPercent: parseFloat(item.discPercent ?? item.disc_percent ?? 0) || 0,
+      discAmt: parseFloat(item.discAmt ?? item.disc_amt ?? 0) || 0,
+      total: parseFloat(item.total || 0) || 0,
+    })),
+    summary: {
+      grossSubtotal: processedBill.grossSubtotal ?? processedBill.subtotal,
+      productDiscountTotal: processedBill.productDiscountAmount || 0,
+      subtotal: processedBill.subtotal || 0,
+      discountValue: processedBill.discountValue || 0,
+      discountType: processedBill.discountType || 'amount',
+      discountAmount: processedBill.discountAmount || 0,
+      taxValue: processedBill.tax || 0,
+      taxType: processedBill.taxType || 'percentage',
+      taxAmount: processedBill.tax || 0,
+      total: processedBill.total || 0,
+    },
+    payment: {
+      method: processedBill.paymentMethod || 'cash',
+      paidAmount: processedBill.paidAmount || 0,
+      changeAmount: processedBill.changeAmount || 0,
+      dueAmount: processedBill.dueAmount ?? Math.max(0, (processedBill.total || 0) - (processedBill.paidAmount || 0)),
+    },
+    createdBy: processedBill.createdByName || processedBill.createdBy || '',
+  });
+
+  // WhatsApp share function — generates/uploads unified A4 PDF and shares via WhatsApp
+  const handleWhatsAppShare = async (bill) => {
     if (!bill.customerPhone) {
       showMessage("error", "❌ No phone number available for this customer");
       return;
@@ -615,89 +701,79 @@ const VisitBillPage = () => {
       return;
     }
 
+    let billSource = bill;
+    if ((!bill?.items || bill.items.length === 0) && bill?.id) {
+      try {
+        const res = await api.get(`${API_BASE_URL}/billing/bills/${bill.id}`);
+        if (res.data) {
+          billSource = normalizeBillResponse(res.data, bill);
+        }
+      } catch (err) {
+        console.warn('Could not fetch full bill details for WhatsApp share:', err.message);
+      }
+    }
+    const processedBill = normalizeBillResponse(billSource, bill);
+
     // Format phone number for WhatsApp (add country code if not present)
     const whatsappNumber = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
 
-    // Create message with company details
-    const dueAmount = (bill.total || 0) - (bill.paidAmount || 0);
-    const items = bill.items || [];
-    
-    let message = `*${companyDetails.name}*\n`;
-    message += `${companyDetails.address}\n`;
-    message += `${companyDetails.city}\n`;
-    if (companyDetails.phone) message += `Ph: ${companyDetails.phone}\n`;
-    if (companyDetails.email) message += `Email: ${companyDetails.email}\n`;
-    if (companyDetails.gst) message += `GST: ${companyDetails.gst}\n`;
-    message += `═══════════════════════\n`;
-    message += `*BILL DETAILS*\n`;
-    message += `═══════════════════════\n`;
-    message += `*Bill No:* ${bill.billNumber}\n`;
-    message += `*Date:* ${formatDate(bill.createdAt)}\n`;
-    message += `*Time:* ${formatTime(bill.createdAt)}\n`;
-    message += `*Customer:* ${bill.customerName || 'Walk-in Customer'}\n`;
-    message += `*Type:* ${(bill.customerType || 'external').toUpperCase()}\n`;
-    
-    if (bill.customerPhone) {
-      message += `*Phone:* ${bill.customerPhone}\n`;
-    }
-    
-    message += `═══════════════════════\n`;
-    message += `*ITEMS PURCHASED:*\n`;
-    
-    items.slice(0, 5).forEach(item => {
-      const productName = item.productName || item.product_name || 'Unknown';
-      const qty = item.quantity || 0;
-      const price = parseFloat(item.sellPrice || item.sell_price || 0);
-      const total = parseFloat(item.total || 0);
-      message += `• ${productName.substring(0, 20)}${productName.length > 20 ? '...' : ''}\n`;
-      message += `  ${qty} x ₹${price.toFixed(2)} = ₹${total.toFixed(2)}\n`;
-    });
-    
-    if (items.length > 5) {
-      message += `  ...and ${items.length - 5} more items\n`;
-    }
-    
-    message += `═══════════════════════\n`;
-    message += `*Subtotal:* ₹${(bill.subtotal || 0).toFixed(2)}\n`;
-    
-    if (bill.discountAmount > 0) {
-      if (bill.discountType === 'percentage') {
-        message += `*Discount:* ${bill.discountValue}% (₹${bill.discountAmount.toFixed(2)})\n`;
-      } else {
-        message += `*Discount:* ₹${bill.discountAmount.toFixed(2)}\n`;
-      }
-    }
-    
-    if (bill.tax > 0) {
-      message += `*Tax:* ₹${(bill.tax || 0).toFixed(2)}\n`;
-    }
-    
-    message += `*TOTAL AMOUNT:* ₹${(bill.total || 0).toFixed(2)}\n`;
-    message += `*Paid:* ₹${(bill.paidAmount || 0).toFixed(2)}\n`;
-    
-    if (dueAmount > 0) {
-      message += `*Due:* ₹${dueAmount.toFixed(2)}\n`;
-    }
-    
-    if (bill.changeAmount > 0) {
-      message += `*Change:* ₹${bill.changeAmount.toFixed(2)}\n`;
-    }
-    
-    message += `*Payment Method:* ${(bill.paymentMethod || 'cash').toUpperCase()}\n`;
-    message += `═══════════════════════\n`;
-    message += `Thank you for shopping with us!\n`;
-    message += `Goods once sold will not be taken back\n`;
-    message += `** Computer generated bill **\n`;
+    // Generate matching A4 PDF & upload for WhatsApp link
+    const safeBillNo = (processedBill.billNumber || 'bill').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fileName = `Bill_${safeBillNo}.pdf`;
+    let pdfUrl = `${BASE_URL}/bill/${fileName}`;
+    try {
+      const doc = buildBillPdfDoc(getReportBillTemplateData(processedBill));
+      const pdfBlob = doc.output('blob');
+      const formData = new FormData();
+      formData.append('pdf', pdfBlob, fileName);
+      formData.append('billNumber', processedBill.billNumber || 'bill');
 
-    // Encode message for URL
-    const encodedMessage = encodeURIComponent(message);
-    
-    // Open WhatsApp
-    window.open(`https://wa.me/${whatsappNumber}?text=${encodedMessage}`, '_blank');
-    
+      const uploadRes = await api.post(`${API_BASE_URL}/billing/bills/upload-pdf`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (uploadRes.data?.pdfPath) {
+        pdfUrl = `${BASE_URL}${uploadRes.data.pdfPath}`;
+      }
+    } catch (uploadErr) {
+      console.error('Error uploading report bill PDF for WhatsApp:', uploadErr);
+    }
+
+    const dueAmount = (processedBill.total || 0) - (processedBill.paidAmount || 0);
+    const paymentStatusLabel = (processedBill.paidAmount || 0) >= (processedBill.total || 0)
+      ? 'PAID'
+      : (processedBill.paidAmount || 0) > 0
+      ? 'PARTIAL'
+      : 'PENDING';
+
+    const billDetailsBlock = [
+      `Bill No        : ${processedBill.billNumber || '—'}`,
+      `Date           : ${formatDateTime(processedBill.createdAt)}`,
+      `Total Amount   : Rs.${(processedBill.total || 0).toFixed(2)}`,
+      `Payment Status : ${paymentStatusLabel}`,
+      ...(dueAmount > 0 ? [`Balance Due    : Rs.${dueAmount.toFixed(2)}`] : []),
+    ];
+
+    const msgLines = [
+      `Hello ${processedBill.customerName || 'Customer'},`,
+      '',
+      `Thank you for shopping at *${companyDetails.name}*!`,
+      '',
+      '```',
+      ...billDetailsBlock,
+      '```',
+      '',
+      'If you need the bill, click this link to download:',
+      pdfUrl,
+      '',
+      `For any queries, contact us at ${companyDetails.name}${companyDetails.phone ? ` (${companyDetails.phone})` : ''}.`,
+    ];
+
+    const encodedMessage = encodeURIComponent(msgLines.join('\n'));
+    window.open(`https://api.whatsapp.com/send?phone=${whatsappNumber}&text=${encodedMessage}`, '_blank');
+
     // Update status
     setWhatsappStatus(prev => ({ ...prev, [bill.id]: 'sent' }));
-    showMessage("success", "✅ WhatsApp opened successfully!");
+    showMessage("success", "✅ WhatsApp opened with bill & PDF link!");
     
     setTimeout(() => {
       setWhatsappStatus(prev => ({ ...prev, [bill.id]: null }));
@@ -789,8 +865,11 @@ const VisitBillPage = () => {
         'Customer Type': (bill.customerType || 'external').toUpperCase(),
         'Items Count': bill.itemCount || 0,
         'Subtotal (₹)': (bill.subtotal || 0).toFixed(2),
+        'Product Discount (%)': (bill.productDiscountPercents || []).join(', ') || '-',
+        'Product Discount (₹)': (bill.productDiscountAmount || 0).toFixed(2),
         'Discount Value': bill.discountType === 'percentage' ? `${bill.discountValue}%` : `₹${bill.discountValue.toFixed(2)}`,
         'Discount Amount (₹)': (bill.discountAmount || 0).toFixed(2),
+        'Total Discount (₹)': ((bill.discountAmount || 0) + (bill.productDiscountAmount || 0)).toFixed(2),
         'Discount Type': bill.discountType || 'amount',
         'Tax (₹)': (bill.tax || 0).toFixed(2),
         'Total (₹)': (bill.total || 0).toFixed(2),
@@ -850,7 +929,7 @@ const VisitBillPage = () => {
       doc.setFontSize(18);
       doc.setTextColor(37, 99, 235); // #2563eb Primary Blue
       doc.setFont('helvetica', 'bold');
-      doc.text(companyDetails.name || 'Avva Inventory', 14, 18);
+      doc.text(companyDetails.name || 'Lucky Aquarium', 14, 18);
 
       doc.setFontSize(8.5);
       doc.setFont('helvetica', 'normal');
@@ -898,7 +977,7 @@ const VisitBillPage = () => {
       const totalAmount = filteredBills.reduce((sum, bill) => sum + safeNum(bill.total), 0);
       const totalPaid = filteredBills.reduce((sum, bill) => sum + safeNum(bill.paidAmount), 0);
       const totalDue = totalAmount - totalPaid;
-      const totalDiscount = filteredBills.reduce((sum, bill) => sum + safeNum(bill.discountAmount), 0);
+      const totalDiscount = filteredBills.reduce((sum, bill) => sum + safeNum(bill.totalDiscountAmount ?? (safeNum(bill.discountAmount) + safeNum(bill.productDiscountAmount))), 0);
 
       const cardGap = 5;
       const totalCards = 5;
@@ -940,11 +1019,22 @@ const VisitBillPage = () => {
       ];
 
       const tableRows = filteredBills.map(bill => {
+        const billDiscAmt = safeNum(bill.discountAmount);
+        const prodDiscAmt = safeNum(bill.productDiscountAmount);
+        const prodPcts = bill.productDiscountPercents || [];
         let discountDisplay = '';
-        if (bill.discountType === 'percentage') {
+        if (billDiscAmt > 0 && prodDiscAmt > 0) {
+          const billPart = bill.discountType === 'percentage' ? `${safeNum(bill.discountValue)}%` : `Rs.${billDiscAmt.toFixed(2)}`;
+          const prodPart = prodPcts.length ? `${prodPcts.join(',')} (Rs.${prodDiscAmt.toFixed(2)})` : `Rs.${prodDiscAmt.toFixed(2)}`;
+          discountDisplay = `${billPart} + P:${prodPart}`;
+        } else if (prodDiscAmt > 0) {
+          discountDisplay = prodPcts.length
+            ? `${prodPcts.join(', ')} (Rs.${prodDiscAmt.toFixed(2)})`
+            : `Rs. ${prodDiscAmt.toFixed(2)}`;
+        } else if (bill.discountType === 'percentage') {
           discountDisplay = `${safeNum(bill.discountValue)}%`;
         } else {
-          discountDisplay = `Rs. ${safeNum(bill.discountAmount).toFixed(2)}`;
+          discountDisplay = `Rs. ${billDiscAmt.toFixed(2)}`;
         }
 
         return [
@@ -1025,7 +1115,7 @@ const VisitBillPage = () => {
           doc.setFont('helvetica', 'normal');
           doc.setTextColor(148, 163, 184);
           doc.text(`Page ${data.pageNumber} of ${pageCount}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
-          doc.text('Avva Inventory Billing System', 14, pageHeight - 8);
+          doc.text('Lucky Aquarium Billing System', 14, pageHeight - 8);
         }
       });
 
@@ -1060,242 +1150,10 @@ const VisitBillPage = () => {
 
     const processedBill = normalizeBillResponse(billSource, bill);
     
-    // Format discount display
-    let discountDisplay = '';
-    if (processedBill.discountType === 'percentage') {
-      discountDisplay = `${processedBill.discountValue}% (₹${processedBill.discountAmount.toFixed(2)})`;
-    } else {
-      discountDisplay = `₹${processedBill.discountAmount.toFixed(2)}`;
-    }
-    
     printWindow.document.open();
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>Bill - ${processedBill.billNumber}</title>
-          <style>
-            body { 
-              font-family: 'Courier New', monospace; 
-              padding: 20px; 
-              max-width: 300px; 
-              margin: 0 auto; 
-              background: #fff; 
-            }
-            .header { 
-              text-align: center; 
-              margin-bottom: 20px; 
-            }
-            .header h1 { 
-              font-size: 24px; 
-              margin-bottom: 2px; 
-              color: #000; 
-            }
-            .header h3 {
-              font-size: 14px;
-              margin: 2px 0;
-              color: #333;
-            }
-            .header p { 
-              margin: 2px 0; 
-              font-size: 12px; 
-              color: #333; 
-            }
-            .logo {
-              max-width: 80px;
-              max-height: 80px;
-              margin-bottom: 10px;
-            }
-            .info { 
-              border-top: 1px dashed #000; 
-              border-bottom: 1px dashed #000; 
-              padding: 10px 0; 
-              margin: 15px 0; 
-            }
-            .info-row { 
-              display: flex; 
-              justify-content: space-between; 
-              font-size: 12px; 
-              margin-bottom: 3px; 
-              color: #000; 
-            }
-            .customer-section {
-              margin: 10px 0;
-              padding: 8px;
-              background: #f9f9f9;
-              border: 1px solid #ddd;
-            }
-            .customer-row {
-              display: flex;
-              justify-content: space-between;
-              font-size: 11px;
-              margin-bottom: 3px;
-            }
-            .customer-type {
-              padding: 2px 6px;
-              border-radius: 3px;
-              font-size: 10px;
-              font-weight: bold;
-              background: ${processedBill.customerType === 'internal' ? '#cce5ff' : '#fff3cd'};
-              color: ${processedBill.customerType === 'internal' ? '#004085' : '#856404'};
-            }
-            .items { 
-              margin: 15px 0; 
-            }
-            .item-header { 
-              display: grid; 
-              grid-template-columns: 2fr 1fr 1fr 1fr; 
-              font-weight: bold; 
-              font-size: 11px; 
-              border-bottom: 1px solid #000; 
-              padding-bottom: 5px; 
-              color: #000; 
-            }
-            .item { 
-              display: grid; 
-              grid-template-columns: 2fr 1fr 1fr 1fr; 
-              font-size: 11px; 
-              padding: 3px 0; 
-              border-bottom: 1px dotted #ccc; 
-              color: #000; 
-            }
-            .summary { 
-              margin: 15px 0; 
-              border-top: 1px solid #000; 
-              padding-top: 10px; 
-            }
-            .summary-row { 
-              display: flex; 
-              justify-content: space-between; 
-              font-size: 12px; 
-              margin-bottom: 3px; 
-              color: #000; 
-            }
-            .total { 
-              font-weight: bold; 
-              font-size: 14px; 
-              border-top: 1px dashed #000; 
-              padding-top: 5px; 
-              margin-top: 5px; 
-              color: #000; 
-            }
-            .footer { 
-              text-align: center; 
-              margin-top: 20px; 
-              font-size: 10px; 
-              border-top: 1px dashed #000; 
-              padding-top: 10px; 
-              color: #666; 
-            }
-            .amount-due {
-              font-weight: bold;
-              color: ${processedBill.dueAmount > 0 ? '#dc2626' : '#059669'};
-            }
-            .shop-details {
-              margin-bottom: 5px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <img src="/avva-logo.jpeg" class="logo" alt="Avva Inventory Logo" />
-            <h1>${companyDetails.name}</h1>
-            <p>${companyDetails.address}</p>
-            <p>${companyDetails.city}</p>
-            ${companyDetails.phone ? `<p>Phone: ${companyDetails.phone}</p>` : ''}
-            ${companyDetails.gst ? `<p>GST: ${companyDetails.gst}</p>` : ''}
-          </div>
-          
-          <div class="info">
-            <div class="info-row"><span>Bill No:</span><span>${processedBill.billNumber}</span></div>
-            <div class="info-row"><span>Date:</span><span>${formatDate(processedBill.createdAt)}</span></div>
-            <div class="info-row"><span>Time:</span><span>${formatTime(processedBill.createdAt)}</span></div>
-          </div>
-          
-          <div class="customer-section">
-            <div class="customer-row">
-              <span><strong>Customer Type:</strong></span>
-              <span class="customer-type">${(processedBill.customerType || 'external').toUpperCase()}</span>
-            </div>
-            <div class="customer-row">
-              <span><strong>Name:</strong></span>
-              <span>${processedBill.customerName || 'Walk-in Customer'}</span>
-            </div>
-            ${processedBill.customerPhone ? `
-            <div class="customer-row">
-              <span><strong>Phone:</strong></span>
-              <span>${processedBill.customerPhone}</span>
-            </div>` : ''}
-            ${processedBill.customerEmail ? `
-            <div class="customer-row">
-              <span><strong>Email:</strong></span>
-              <span>${processedBill.customerEmail}</span>
-            </div>` : ''}
-            ${processedBill.customerAddress ? `
-            <div class="customer-row">
-              <span><strong>Address:</strong></span>
-              <span>${processedBill.customerAddress}</span>
-            </div>` : ''}
-            ${processedBill.customerGst ? `
-            <div class="customer-row">
-              <span><strong>GST:</strong></span>
-              <span>${processedBill.customerGst}</span>
-            </div>` : ''}
-          </div>
-          
-          <div class="items">
-            <div class="item-header">
-              <span>Item</span>
-              <span>Price</span>
-              <span>Qty</span>
-              <span>Total</span>
-            </div>
-            ${processedBill.items && processedBill.items.length > 0 ? processedBill.items.map(item => {
-              const productName = item.productName || item.product_name || 'Unknown';
-              const productModel = item.productModel || item.product_model || '';
-              const sellPrice = parseFloat(item.sellPrice || item.sell_price || 0);
-              const quantity = item.quantity || 0;
-              const total = parseFloat(item.total || 0);
-              
-              return `
-                <div class="item">
-                  <span>${productName} ${productModel ? `(${productModel})` : ''}</span>
-                  <span>₹${sellPrice.toFixed(2)}</span>
-                  <span>${quantity}</span>
-                  <span>₹${total.toFixed(2)}</span>
-                </div>
-              `;
-            }).join('') : '<div class="item"><span colspan="4">No items found</span></div>'}
-          </div>
-          
-          <div class="summary">
-            <div class="summary-row"><span>Subtotal:</span><span>₹${processedBill.subtotal.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Discount:</span><span>${discountDisplay}</span></div>
-            <div class="summary-row"><span>Tax:</span><span>₹${processedBill.tax.toFixed(2)}</span></div>
-            <div class="summary-row total"><span>Total:</span><span>₹${processedBill.total.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Paid:</span><span>₹${processedBill.paidAmount.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Change:</span><span>₹${processedBill.changeAmount.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Due:</span><span class="amount-due">₹${processedBill.dueAmount.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Payment:</span><span>${(processedBill.paymentMethod || 'cash').toUpperCase()}</span></div>
-          </div>
-          
-          <div class="footer">
-            <p>Thank you for your purchase!</p>
-            <p>Goods once sold will not be taken back</p>
-            <p>** Computer generated bill **</p>
-            ${(processedBill.createdByName || processedBill.createdBy) ? `<p>Created by: ${processedBill.createdByName || processedBill.createdBy}</p>` : ''}
-          </div>
-          
-          <script>
-            window.onload = function() { 
-              setTimeout(function() {
-                window.print(); 
-                window.close();
-              }, 200);
-            }
-          </script>
-        </body>
-      </html>
-    `);
+    printWindow.document.write(
+      buildBillSheetHTML(getReportBillTemplateData(processedBill), { autoPrint: true })
+    );
     printWindow.document.close();
   };
 
@@ -1307,7 +1165,7 @@ const VisitBillPage = () => {
     }
 
     const totalSubtotal = filteredBills.reduce((sum, b) => sum + safeNum(b.subtotal), 0);
-    const totalDiscount = filteredBills.reduce((sum, b) => sum + safeNum(b.discountAmount), 0);
+    const totalDiscount = filteredBills.reduce((sum, b) => sum + safeNum(b.totalDiscountAmount ?? (safeNum(b.discountAmount) + safeNum(b.productDiscountAmount))), 0);
     const totalTax = filteredBills.reduce((sum, b) => sum + safeNum(b.tax), 0);
     const totalAmount = filteredBills.reduce((sum, b) => sum + safeNum(b.total), 0);
     const totalPaid = filteredBills.reduce((sum, b) => sum + safeNum(b.paidAmount), 0);
@@ -1364,6 +1222,17 @@ const VisitBillPage = () => {
             <tbody>
               ${filteredBills.map(b => {
                 const due = safeNum(b.total) - safeNum(b.paidAmount);
+                const prodDisc = safeNum(b.productDiscountAmount);
+                const prodPcts = b.productDiscountPercents || [];
+                const billDisc = safeNum(b.discountAmount);
+                let discCell = `₹${billDisc.toFixed(2)}`;
+                if (prodDisc > 0 && billDisc > 0) {
+                  discCell = `${b.discountType === 'percentage' ? `${safeNum(b.discountValue)}% ` : ''}(₹${billDisc.toFixed(2)}) + Prod: ${prodPcts.join(', ')} (₹${prodDisc.toFixed(2)})`;
+                } else if (prodDisc > 0) {
+                  discCell = `${prodPcts.length ? `${prodPcts.join(', ')} ` : ''}(₹${prodDisc.toFixed(2)})`;
+                } else if (b.discountType === 'percentage' && safeNum(b.discountValue) > 0) {
+                  discCell = `${safeNum(b.discountValue)}% (₹${billDisc.toFixed(2)})`;
+                }
                 return `
                   <tr>
                     <td>${b.billNumber || ''}</td>
@@ -1372,7 +1241,7 @@ const VisitBillPage = () => {
                     <td>${(b.customerType || 'regular').toUpperCase()}</td>
                     <td class="num">${b.itemCount || 0}</td>
                     <td class="num">₹${safeNum(b.subtotal).toFixed(2)}</td>
-                    <td class="num">₹${safeNum(b.discountAmount).toFixed(2)}</td>
+                    <td class="num">${discCell}</td>
                     <td class="num">₹${safeNum(b.tax).toFixed(2)}</td>
                     <td class="num">₹${safeNum(b.total).toFixed(2)}</td>
                     <td class="num">₹${safeNum(b.paidAmount).toFixed(2)}</td>
@@ -1977,7 +1846,7 @@ const VisitBillPage = () => {
             </h1>
             <p style={styles.shopAddress}>
               <MapPin size={14} color="#9ca3af" />
-              {companyDetails.address}, {companyDetails.city}
+              {[companyDetails.address, companyDetails.city].filter(Boolean).join(', ')}
             </p>
             <p style={styles.shopContact}>
               <Phone size={14} color="#9ca3af" />
@@ -2341,14 +2210,29 @@ const VisitBillPage = () => {
                     <td style={styles.td}>{bill.itemCount || 0}</td>
                     <td style={styles.td}>{formatCurrency(bill.subtotal)}</td>
                     <td style={styles.td}>
-                      <span title={`${bill.discountType === 'percentage' ? 'Percentage' : 'Fixed'} discount`}>
-                        {discountDisplay}
-                        {bill.discountType === 'percentage' && (
-                          <small style={{color: '#9ca3af', marginLeft: '4px', fontSize: '10px'}}>
-                            (₹{bill.discountAmount.toFixed(2)})
-                          </small>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        {(bill.discountAmount > 0 || (bill.productDiscountAmount || 0) === 0) && (
+                          <span title={`${bill.discountType === 'percentage' ? 'Percentage' : 'Fixed'} bill discount`}>
+                            {discountDisplay}
+                            {bill.discountType === 'percentage' && (
+                              <small style={{color: '#9ca3af', marginLeft: '4px', fontSize: '10px'}}>
+                                (₹{bill.discountAmount.toFixed(2)})
+                              </small>
+                            )}
+                          </span>
                         )}
-                      </span>
+                        {(bill.productDiscountAmount || 0) > 0 && (
+                          <span style={{ color: '#fbbf24', fontSize: '12px' }} title="Product-level discount (% and amount)">
+                            {bill.discountAmount > 0 ? 'Prod: ' : ''}
+                            {(bill.productDiscountPercents || []).length > 0
+                              ? `${bill.productDiscountPercents.join(', ')} `
+                              : ''}
+                            <small style={{ color: '#fca5a5', fontSize: '11px' }}>
+                              (₹{bill.productDiscountAmount.toFixed(2)})
+                            </small>
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td style={styles.td}>{formatCurrency(bill.tax)}</td>
                     <td style={styles.td}><strong>{formatCurrency(bill.total)}</strong></td>
@@ -2618,48 +2502,73 @@ const VisitBillPage = () => {
               Items ({selectedBill.items?.length || 0})
             </h3>
             
-            <table style={styles.modalTable}>
-              <thead>
-                <tr>
-                  <th style={styles.modalTh}>Item</th>
-                  <th style={styles.modalTh}>Model</th>
-                  <th style={styles.modalTh}>Price</th>
-                  <th style={styles.modalTh}>Qty</th>
-                  <th style={styles.modalTh}>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedBill.items && selectedBill.items.length > 0 ? (
-                  selectedBill.items.map((item, index) => {
-                    const productName = item.productName || item.product_name || 'Unknown';
-                    const productModel = item.productModel || item.product_model || '';
-                    const sellPrice = parseFloat(item.sellPrice || item.sell_price || 0);
-                    const quantity = item.quantity || 0;
-                    const total = parseFloat(item.total || 0);
-                    
-                    return (
-                      <tr key={index}>
-                        <td style={styles.modalTd}>
-                          <strong>{productName}</strong>
+            {(() => {
+              const modalHasDisc = (selectedBill.items || []).some(
+                it => (parseFloat(it.discPercent ?? it.disc_percent) || 0) > 0 || (parseFloat(it.discAmt ?? it.disc_amt) || 0) > 0
+              );
+              return (
+                <table style={styles.modalTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.modalTh}>Item</th>
+                      <th style={styles.modalTh}>Model</th>
+                      <th style={styles.modalTh}>Price</th>
+                      <th style={styles.modalTh}>Qty</th>
+                      {modalHasDisc && (
+                        <>
+                          <th style={styles.modalTh}>Disc %</th>
+                          <th style={styles.modalTh}>Disc Amt</th>
+                        </>
+                      )}
+                      <th style={styles.modalTh}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedBill.items && selectedBill.items.length > 0 ? (
+                      selectedBill.items.map((item, index) => {
+                        const productName = item.productName || item.product_name || 'Unknown';
+                        const productModel = item.productModel || item.product_model || '';
+                        const sellPrice = parseFloat(item.sellPrice || item.sell_price || 0);
+                        const quantity = item.quantity || 0;
+                        const discPercent = parseFloat(item.discPercent ?? item.disc_percent ?? 0) || 0;
+                        const discAmt = parseFloat(item.discAmt ?? item.disc_amt ?? 0) || 0;
+                        const total = parseFloat(item.total || 0);
+                        
+                        return (
+                          <tr key={index}>
+                            <td style={styles.modalTd}>
+                              <strong>{productName}</strong>
+                            </td>
+                            <td style={styles.modalTd}>
+                              {productModel || '-'}
+                            </td>
+                            <td style={styles.modalTd}>₹{sellPrice.toFixed(2)}</td>
+                            <td style={styles.modalTd}>{quantity}</td>
+                            {modalHasDisc && (
+                              <>
+                                <td style={{ ...styles.modalTd, color: '#fbbf24' }}>
+                                  {discPercent > 0 ? `${discPercent}%` : '-'}
+                                </td>
+                                <td style={{ ...styles.modalTd, color: '#f87171' }}>
+                                  {discAmt > 0 ? `-₹${discAmt.toFixed(2)}` : '-'}
+                                </td>
+                              </>
+                            )}
+                            <td style={styles.modalTd}>₹{total.toFixed(2)}</td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={modalHasDisc ? 7 : 5} style={{...styles.modalTd, textAlign: 'center', color: '#9ca3af'}}>
+                          No items found
                         </td>
-                        <td style={styles.modalTd}>
-                          {productModel || '-'}
-                        </td>
-                        <td style={styles.modalTd}>₹{sellPrice.toFixed(2)}</td>
-                        <td style={styles.modalTd}>{quantity}</td>
-                        <td style={styles.modalTd}>₹{total.toFixed(2)}</td>
                       </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan="5" style={{...styles.modalTd, textAlign: 'center', color: '#9ca3af'}}>
-                      No items found
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    )}
+                  </tbody>
+                </table>
+              );
+            })()}
 
             {/* Bill Totals Summary */}
             <div style={{
@@ -2673,6 +2582,18 @@ const VisitBillPage = () => {
               gap: '10px',
               fontSize: '13px'
             }}>
+              {(selectedBill.productDiscountAmount || 0) > 0 && (
+                <>
+                  <div><span style={{ color: '#9ca3af' }}>Gross Amount:</span> <strong style={{ color: '#f9fafb' }}>₹{(selectedBill.grossSubtotal || 0).toFixed(2)}</strong></div>
+                  <div>
+                    <span style={{ color: '#9ca3af' }}>Product Discount:</span>{' '}
+                    <strong style={{ color: '#f87171' }}>
+                      -₹{(selectedBill.productDiscountAmount || 0).toFixed(2)}
+                      {(selectedBill.productDiscountPercents || []).length > 0 ? ` (${selectedBill.productDiscountPercents.join(', ')})` : ''}
+                    </strong>
+                  </div>
+                </>
+              )}
               <div><span style={{ color: '#9ca3af' }}>Subtotal:</span> <strong style={{ color: '#f9fafb' }}>₹{(selectedBill.subtotal || 0).toFixed(2)}</strong></div>
               <div><span style={{ color: '#9ca3af' }}>Discount:</span> <strong style={{ color: '#f87171' }}>-₹{(selectedBill.discountAmount || 0).toFixed(2)}</strong></div>
               <div><span style={{ color: '#9ca3af' }}>Tax:</span> <strong style={{ color: '#f9fafb' }}>₹{(selectedBill.tax || 0).toFixed(2)}</strong></div>

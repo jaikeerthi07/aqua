@@ -2,8 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api, { BASE_URL } from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { buildBillSheetHTML, buildBillPdfDoc } from '../utils/billTemplate';
 
 const Bill = () => {
   // State management
@@ -76,12 +75,12 @@ const Bill = () => {
   const [fetchingCustomer, setFetchingCustomer] = useState(false);
   const [isDraftInitialized, setIsDraftInitialized] = useState(false);
 
-  // Shop details (will be overridden by selected company)
+  // Shop details (default: Lucky Aquarium; overridden if a company is selected)
   const defaultShopDetails = {
-    name: 'Avva Inventory',
-    address: 'No.20, Satya Sai Nagar',
-    city: ' Madhavaram, Chennai, Tamil Nadu 600060',
-    phone: '',
+    name: 'Lucky Aquarium',
+    address: 'Kolathur',
+    city: '',
+    phone: '9941525069',
     gst: '',
   };
 
@@ -98,7 +97,7 @@ const Bill = () => {
   const baseStyles = {
     container: {
       display: 'grid',
-      gridTemplateColumns: '1fr 380px',
+      gridTemplateColumns: '1fr 440px',
       gap: '24px',
       padding: '24px 20px',
       minHeight: '100vh',
@@ -425,14 +424,16 @@ const Bill = () => {
       marginBottom: '15px',
       borderRadius: '10px',
       width: '100%',
-      maxWidth: '348px',
+      maxWidth: '410px',
       margin: '0 auto',
       boxSizing: 'border-box',
       fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      fontSize: '11px',
+      fontSize: '10.5px',
       lineHeight: '1.45',
       color: '#1e293b',
       fontVariantNumeric: 'tabular-nums',
+      display: 'flex',
+      flexDirection: 'column',
     },
     billHeader: {
       textAlign: 'center',
@@ -441,7 +442,7 @@ const Bill = () => {
       borderBottom: '2px solid #0f172a',
     },
     billHeaderH1: {
-      fontSize: '17px',
+      fontSize: '18px',
       letterSpacing: '0.6px',
       marginBottom: '3px',
       color: '#0f172a',
@@ -449,8 +450,8 @@ const Bill = () => {
       textTransform: 'uppercase',
     },
     billHeaderP: {
-      fontSize: '10px',
-      color: '#64748b',
+      fontSize: '10.5px',
+      color: '#475569',
       margin: '1px 0',
       lineHeight: '1.35',
     },
@@ -545,25 +546,25 @@ const Bill = () => {
     },
     billItemsHeader: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
-      gap: '4px',
+      gridTemplateColumns: '2.6fr 1fr 0.7fr 1.2fr',
+      gap: '5px',
       fontWeight: '700',
       padding: '7px 8px',
       borderRadius: '5px 5px 0 0',
-      fontSize: '10px',
+      fontSize: '9.5px',
       textTransform: 'uppercase',
-      letterSpacing: '0.4px',
+      letterSpacing: '0.3px',
       background: '#0f172a',
       color: '#ffffff',
       alignItems: 'center',
     },
     billItem: {
       display: 'grid',
-      gridTemplateColumns: '2fr 1fr 0.6fr 1.2fr',
-      gap: '4px',
-      padding: '7px 8px',
+      gridTemplateColumns: '2.6fr 1fr 0.7fr 1.2fr',
+      gap: '5px',
+      padding: '6px 8px',
       borderBottom: '1px solid #e2e8f0',
-      fontSize: '10.5px',
+      fontSize: '10px',
       alignItems: 'center',
     },
     billItemEmpty: {
@@ -723,10 +724,10 @@ const Bill = () => {
     },
     billFooter: {
       textAlign: 'center',
-      marginTop: '14px',
-      paddingTop: '10px',
+      marginTop: 'auto',
+      paddingTop: '14px',
       borderTop: '1px dashed #cbd5e1',
-      fontSize: '9.5px',
+      fontSize: '10.5px',
     },
     billFooterP: {
       marginBottom: '2px',
@@ -890,7 +891,7 @@ const Bill = () => {
           name: company.name || defaultShopDetails.name,
           address: company.address || defaultShopDetails.address,
           city: company.city || defaultShopDetails.city,
-          phone: company.phone || '',
+          phone: company.phone || defaultShopDetails.phone,
           gst: company.gst_number || '',
         });
       }
@@ -1067,7 +1068,7 @@ const Bill = () => {
     }
   }, [customerType, manualDiscount]);
 
-  // Add thermal print styles
+  // Add A4 print styles
   useEffect(() => {
     const style = document.createElement('style');
     style.innerHTML = `
@@ -1093,9 +1094,11 @@ const Bill = () => {
           position: absolute !important;
           left: 0 !important;
           top: 0 !important;
-          width: 280px !important;
+          width: 210mm !important;
+          max-width: 100% !important;
+          min-height: 277mm !important;
           margin: 0 !important;
-          padding: 12px !important;
+          padding: 12mm !important;
           border: none !important;
           box-shadow: none !important;
           background: white !important;
@@ -1118,7 +1121,7 @@ const Bill = () => {
         }
         
         #billPaper .bill-header {
-          border-bottom: 1px dashed #000 !important;
+          border-bottom: 2px solid #000 !important;
         }
         
         #billPaper .bill-info {
@@ -1127,15 +1130,15 @@ const Bill = () => {
         }
         
         #billPaper .bill-items-header {
-          border-bottom: 1px solid #000 !important;
+          border-bottom: 1.5px solid #000 !important;
         }
         
         #billPaper .bill-item {
-          border-bottom: 1px dotted #000 !important;
+          border-bottom: 1px dotted #999 !important;
         }
         
         #billPaper .bill-summary {
-          border-top: 1px solid #000 !important;
+          border-top: 1.5px solid #000 !important;
         }
         
         #billPaper .bill-footer {
@@ -1167,8 +1170,8 @@ const Bill = () => {
         }
         
         #billPaper .customer-section {
-          border: none !important;
-          padding: 0 !important;
+          border: 1px solid #cbd5e1 !important;
+          padding: 8px 12px !important;
           margin: 10px 0 !important;
         }
         
@@ -1177,8 +1180,8 @@ const Bill = () => {
         }
         
         @page {
-          size: 80mm auto !important;
-          margin: 0 !important;
+          size: A4 portrait !important;
+          margin: 10mm !important;
         }
         
         .no-print {
@@ -1321,21 +1324,68 @@ const Bill = () => {
     }
   };
 
+  // Compute item discount & net total based on product's configured Disc% / DiscAmt
+  const computeItemDiscountAndTotal = (product, qty) => {
+    const rate = parseFloat(product.sellPrice ?? product.rate ?? 0) || 0;
+    const quantity = parseInt(qty, 10) || 0;
+    const gross = Math.round(rate * quantity * 100) / 100;
+    let discPercent = parseFloat(product.discPercent ?? product.disc_percent ?? 0) || 0;
+    let unitDiscAmt = parseFloat(product.unitDiscAmt ?? 0) || 0;
+
+    if (unitDiscAmt === 0 && discPercent === 0 && (parseFloat(product.discAmt) || 0) > 0) {
+      const stockQty = parseFloat(product.maxQuantity ?? product.quantity ?? 0) || 0;
+      const rawDiscAmt = parseFloat(product.discAmt) || 0;
+      unitDiscAmt = stockQty > 0 ? rawDiscAmt / stockQty : rawDiscAmt;
+    }
+
+    let discAmt = 0;
+    if (discPercent > 0) {
+      discAmt = Math.round(((gross * discPercent) / 100) * 100) / 100;
+    } else if (unitDiscAmt > 0) {
+      discAmt = Math.round(Math.min(gross, unitDiscAmt * quantity) * 100) / 100;
+      discPercent = gross > 0 ? Math.round(((discAmt / gross) * 100) * 100) / 100 : 0;
+    }
+
+    discAmt = Math.round(Math.min(Math.max(0, discAmt), gross) * 100) / 100;
+    const total = Math.round(Math.max(0, gross - discAmt) * 100) / 100;
+    return {
+      discPercent: Math.round(discPercent * 100) / 100,
+      discAmt,
+      unitDiscAmt: quantity > 0 ? Math.round((discAmt / quantity) * 100) / 100 : unitDiscAmt,
+      grossTotal: gross,
+      total,
+    };
+  };
+
   // Add product to bill
   const addProductToBill = (product) => {
     const existingProduct = selectedProducts.find(p => p.id === product.id);
 
     if (existingProduct) {
       if (existingProduct.quantity < product.quantity) {
-        const updatedProducts = selectedProducts.map(p =>
-          p.id === product.id
-            ? {
+        const updatedProducts = selectedProducts.map(p => {
+          if (p.id !== product.id) return p;
+          const nextQty = p.quantity + 1;
+          const calc = computeItemDiscountAndTotal(
+            {
               ...p,
-              quantity: p.quantity + 1,
-              total: (p.quantity + 1) * p.sellPrice
-            }
-            : p
-        );
+              discPercent: product.discPercent ?? p.discPercent ?? 0,
+              unitDiscAmt: product.unitDiscAmt ?? p.unitDiscAmt ?? 0,
+              maxQuantity: product.quantity ?? p.maxQuantity,
+            },
+            nextQty
+          );
+          return {
+            ...p,
+            type: product.type ?? p.type ?? '',
+            quantity: nextQty,
+            discPercent: calc.discPercent,
+            discAmt: calc.discAmt,
+            unitDiscAmt: calc.unitDiscAmt,
+            grossTotal: calc.grossTotal,
+            total: calc.total,
+          };
+        });
         setSelectedProducts(updatedProducts);
         setSuccess(`Added another ${product.name}`);
         setTimeout(() => setSuccess(''), 2000);
@@ -1345,15 +1395,21 @@ const Bill = () => {
       }
     } else {
       if (product.quantity > 0) {
+        const calc = computeItemDiscountAndTotal(product, 1);
         setSelectedProducts([
           ...selectedProducts,
           {
             id: product.id,
             name: product.name,
             model: product.model || '',
+            type: product.type || '',
             sellPrice: product.sellPrice,
             quantity: 1,
-            total: product.sellPrice,
+            discPercent: calc.discPercent,
+            discAmt: calc.discAmt,
+            unitDiscAmt: calc.unitDiscAmt,
+            grossTotal: calc.grossTotal,
+            total: calc.total,
             maxQuantity: product.quantity
           }
         ]);
@@ -1378,9 +1434,17 @@ const Bill = () => {
 
       // Allow quantity to be 0
       if (newQuantity >= 0 && newQuantity <= product.maxQuantity) {
+        const calc = computeItemDiscountAndTotal(product, newQuantity);
         const updatedProducts = selectedProducts.map(p =>
           p.id === productId
-            ? { ...p, quantity: newQuantity, total: newQuantity * p.sellPrice }
+            ? {
+                ...p,
+                quantity: newQuantity,
+                discPercent: calc.discPercent,
+                discAmt: calc.discAmt,
+                grossTotal: calc.grossTotal,
+                total: calc.total,
+              }
             : p
         );
         setSelectedProducts(updatedProducts);
@@ -1407,7 +1471,21 @@ const Bill = () => {
     setTimeout(() => setSuccess(''), 2000);
   };
 
-  // Calculate subtotal (only items with quantity > 0)
+  // Calculate gross subtotal (before per-product discounts)
+  const calculateGrossSubtotal = () => {
+    return selectedProducts
+      .filter(p => p.quantity > 0)
+      .reduce((sum, p) => sum + ((parseFloat(p.sellPrice) || 0) * (parseInt(p.quantity, 10) || 0)), 0);
+  };
+
+  // Calculate total per-product discount amount
+  const calculateProductDiscountTotal = () => {
+    return selectedProducts
+      .filter(p => p.quantity > 0)
+      .reduce((sum, p) => sum + (parseFloat(p.discAmt) || 0), 0);
+  };
+
+  // Calculate subtotal (only items with quantity > 0, net after item discounts)
   const calculateSubtotal = () => {
     return selectedProducts
       .filter(p => p.quantity > 0)
@@ -1615,464 +1693,62 @@ const Bill = () => {
     }
   };
 
+  // Build unified A4 Bill payload for Print, HTML download, and WhatsApp PDF
+  const getBillTemplateData = (activeBillNumber = billNumber) => {
+    const activeItems = selectedProducts.filter(p => p.quantity > 0);
+    return {
+      shopDetails,
+      billNumber: activeBillNumber,
+      dateStr: currentDate,
+      timeStr: currentTime,
+      customer: {
+        name: customerName,
+        phone: customerPhone,
+        email: customerEmail,
+        address: customerAddress,
+        gst: customerGST,
+        type: customerType,
+      },
+      vehicle: {
+        name: vehicleName,
+        number: vehicleNumber,
+      },
+      items: activeItems.map(p => ({
+        name: p.name,
+        model: p.model,
+        sellPrice: p.sellPrice,
+        quantity: p.quantity,
+        discPercent: p.discPercent || 0,
+        discAmt: p.discAmt || 0,
+        total: p.total,
+      })),
+      summary: {
+        grossSubtotal: calculateGrossSubtotal(),
+        productDiscountTotal: calculateProductDiscountTotal(),
+        subtotal: calculateSubtotal(),
+        discountValue: discount,
+        discountType,
+        discountAmount: calculateDiscountAmount(),
+        taxValue: tax,
+        taxType,
+        taxAmount: calculateTaxAmount(),
+        total: calculateTotal(),
+      },
+      payment: {
+        method: paymentMethod,
+        paidAmount,
+        changeAmount: calculateChange(),
+        dueAmount: calculateDue(),
+        status: paymentStatus,
+        transactionId,
+      },
+      createdBy,
+    };
+  };
+
   // Generate HTML content for bill with updated shop details
   const generateBillHTML = () => {
-    const subtotal = calculateSubtotal();
-    const discountAmount = calculateDiscountAmount();
-    const taxAmount = calculateTaxAmount();
-    const total = calculateTotal();
-    const due = calculateDue();
-    const change = calculateChange();
-    const activeProducts = selectedProducts.filter(p => p.quantity > 0);
-
-    return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Bill - ${billNumber}</title>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <style>
-            * {
-              margin: 0;
-              padding: 0;
-              box-sizing: border-box;
-            }
-            
-            body {
-              margin: 0;
-              padding: 20px;
-              width: 80mm;
-              font-family: 'Courier New', monospace;
-              font-size: 11px;
-              line-height: 1.3;
-              background: white;
-            }
-            
-            #billPaper {
-              width: 280px;
-              margin: 0 auto;
-              padding: 12px;
-              background: white;
-            }
-            
-            .bill-header {
-              text-align: center;
-              margin-bottom: 20px;
-            }
-            .bill-logo {
-              max-width: 120px;
-              max-height: 60px;
-              margin-bottom: 5px;
-              object-fit: contain;
-            }
-            .bill-header h1 {
-              font-size: 16px;
-              letter-spacing: 1px;
-              margin-bottom: 3px;
-              color: #333;
-              font-weight: bold;
-            }
-            
-            .bill-header .owner {
-              font-size: 10px;
-              font-weight: bold;
-              color: #333;
-              margin: 2px 0;
-            }
-            
-            .bill-header p {
-              font-size: 9px;
-              color: #666;
-              margin: 1px 0;
-              line-height: 1.2;
-            }
-            
-            .bill-info {
-              margin: 10px 0;
-              padding: 6px 0;
-              border-top: 1px dashed #000;
-              border-bottom: 1px dashed #000;
-            }
-            
-            .bill-info-row {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 2px;
-              font-size: 10px;
-            }
-            
-            .bill-number {
-              font-weight: bold;
-              color: #007bff;
-            }
-            
-            .customer-section {
-              margin: 10px 0;
-              padding: 8px;
-              background: #f9f9f9;
-              border-radius: 2px;
-              border: 1px solid #e9ecef;
-            }
-            
-            .customer-row {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 4px;
-              font-size: 10px;
-            }
-            
-            .customer-label {
-              font-weight: bold;
-              color: #555;
-            }
-            
-            .customer-value {
-              color: #333;
-              max-width: 180px;
-              text-align: right;
-            }
-            
-            .customer-type-badge {
-              padding: 2px 6px;
-              border-radius: 3px;
-              font-size: 9px;
-              font-weight: bold;
-              text-transform: uppercase;
-            }
-            
-            .internal-badge {
-              background: #cce5ff;
-              color: #004085;
-            }
-            
-            .external-badge {
-              background: #fff3cd;
-              color: #856404;
-            }
-            
-            .vehicle-section {
-              margin: 8px 0;
-              padding: 6px;
-              background: #f0f0f0;
-              border-radius: 2px;
-              border: 1px solid #ddd;
-            }
-            
-            .vehicle-row {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 4px;
-              font-size: 10px;
-            }
-            
-            .bill-items {
-              margin: 10px 0;
-            }
-            
-            .bill-items-header {
-              display: grid;
-              grid-template-columns: 2fr 1fr 1fr 1.5fr;
-              font-weight: bold;
-              padding: 4px 0;
-              border-bottom: 1px solid #000;
-              font-size: 10px;
-              background: #f0f0f0;
-              padding-left: 2px;
-            }
-            
-            .bill-item {
-              display: grid;
-              grid-template-columns: 2fr 1fr 1fr 1.5fr;
-              padding: 3px 0;
-              border-bottom: 1px dotted #ccc;
-              font-size: 9px;
-              padding-left: 2px;
-            }
-            
-            .bill-item-empty {
-              text-align: center;
-              color: #999;
-              padding: 10px;
-              font-style: italic;
-              font-size: 10px;
-            }
-            
-            .bill-item-name {
-              display: flex;
-              flex-direction: column;
-            }
-            
-            .bill-item-small {
-              font-size: 7px;
-              color: #666;
-            }
-            
-            .bill-summary {
-              margin: 10px 0;
-              padding: 8px 0;
-              border-top: 1px solid #000;
-            }
-            
-            .summary-row {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 3px;
-              font-size: 10px;
-            }
-            
-            .summary-row-total {
-              font-weight: bold;
-              font-size: 12px;
-              border-top: 1px dashed #000;
-              padding-top: 6px;
-              margin-top: 6px;
-              color: #333;
-            }
-            
-            .payment-section {
-              margin: 10px 0;
-              padding: 8px;
-              background: #f0f0f0;
-              border-radius: 2px;
-              border: 1px solid #ddd;
-              font-size: 10px;
-            }
-            
-            .payment-row {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 4px;
-              align-items: center;
-            }
-            
-            .bill-footer {
-              text-align: center;
-              margin-top: 15px;
-              padding-top: 10px;
-              border-top: 1px dashed #000;
-              font-size: 8px;
-            }
-            
-            .bill-footer p {
-              margin-bottom: 2px;
-              color: #666;
-            }
-            
-            .change-amount {
-              font-weight: bold;
-              color: ${paidAmount >= total ? '#28a745' : '#dc3545'};
-              font-size: 10px;
-            }
-            
-            .created-by {
-              margin-top: 8px;
-              padding-top: 5px;
-              border-top: 1px dotted #ccc;
-              font-size: 8px;
-              text-align: center;
-              color: #666;
-            }
-          </style>
-        </head>
-        <body>
-          <div id="billPaper">
-            <div class="bill-header">
-              <img src="/avva-logo.jpeg" class="bill-logo" alt="Avva Inventory Logo">
-              <h1>${shopDetails.name}</h1>
-              <p>${shopDetails.address}</p>
-              <p>${shopDetails.city}</p>
-              ${shopDetails.phone ? `<p>Ph: ${shopDetails.phone}</p>` : ''}
-              ${shopDetails.gst ? `<p>GST: ${shopDetails.gst}</p>` : ''}
-            </div>
-            
-            <div class="bill-info">
-              <div class="bill-info-row">
-                <span>Bill No:</span>
-                <span class="bill-number">${billNumber}</span>
-              </div>
-              <div class="bill-info-row">
-                <span>Date:</span>
-                <span>${currentDate}</span>
-              </div>
-              <div class="bill-info-row">
-                <span>Time:</span>
-                <span>${currentTime}</span>
-              </div>
-            </div>
-            
-            <div class="customer-section">
-              ${customerType === 'internal' ? `
-              <div class="customer-row">
-                <span class="customer-label">Customer Type:</span>
-                <span class="customer-type-badge internal-badge">
-                  🏢 INTERNAL
-                </span>
-              </div>
-              ` : ''}
-              
-              <div class="customer-row">
-                <span class="customer-label">Name:</span>
-                <span class="customer-value">${customerName}</span>
-              </div>
-              
-              ${customerPhone ? `
-              <div class="customer-row">
-                <span class="customer-label">Phone:</span>
-                <span class="customer-value">${customerPhone}</span>
-              </div>
-              ` : ''}
-              
-              ${customerEmail ? `
-              <div class="customer-row">
-                <span class="customer-label">Email:</span>
-                <span class="customer-value">${customerEmail}</span>
-              </div>
-              ` : ''}
-              
-              ${customerAddress ? `
-              <div class="customer-row">
-                <span class="customer-label">Address:</span>
-                <span class="customer-value">${customerAddress}</span>
-              </div>
-              ` : ''}
-              
-              ${customerGST ? `
-              <div class="customer-row">
-                <span class="customer-label">GST:</span>
-                <span class="customer-value">${customerGST}</span>
-              </div>
-              ` : ''}
-            </div>
-            
-            ${(vehicleName || vehicleNumber) ? `
-            <div class="vehicle-section">
-              <div class="vehicle-row">
-                <span class="customer-label">Vehicle:</span>
-                <span class="customer-value">${vehicleName || ''}</span>
-              </div>
-              ${vehicleNumber ? `
-              <div class="vehicle-row">
-                <span class="customer-label">Vehicle No:</span>
-                <span class="customer-value">${vehicleNumber}</span>
-              </div>
-              ` : ''}
-            </div>
-            ` : ''}
-            
-            ${discount > 0 ? `
-            <div class="discount-section">
-              <div class="discount-amount">
-                Discount Amount: -₹${discountAmount.toFixed(2)}
-                ${!manualDiscount && customerType === 'internal' ? ' (Staff discount)' : ''}
-              </div>
-            </div>
-            ` : ''}
-            
-            <div class="bill-items">
-              <div class="bill-items-header">
-                <span>Item</span>
-                <span>Price</span>
-                <span>Qty</span>
-                <span>Total</span>
-              </div>
-              <div>
-                ${activeProducts.length === 0 ? `
-                  <div class="bill-item-empty">
-                    <span>--- No items in bill ---</span>
-                  </div>
-                ` : activeProducts.map(product => `
-                  <div class="bill-item">
-                    <span class="bill-item-name">
-                      ${product.name.length > 12 ? product.name.substring(0, 10) + '...' : product.name}
-                      ${product.model ? `<small class="bill-item-small">${product.model}</small>` : ''}
-                    </span>
-                    <span>₹${product.sellPrice}</span>
-                    <span>${product.quantity}</span>
-                    <span>₹${product.total.toFixed(2)}</span>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-            
-            <div class="bill-summary">
-              <div class="summary-row">
-                <span>Subtotal:</span>
-                <span>₹${subtotal.toFixed(2)}</span>
-              </div>
-              
-              ${discountAmount > 0 ? `
-              <div class="summary-row">
-                <span>Discount (${discount}${discountType === 'percentage' ? '%' : '₹'}):</span>
-                <span>-₹${discountAmount.toFixed(2)}</span>
-              </div>
-              <div class="summary-row">
-                <span>After Discount:</span>
-                <span>₹${(subtotal - discountAmount).toFixed(2)}</span>
-              </div>
-              ` : ''}
-              
-              ${tax > 0 ? `
-              <div class="summary-row">
-                <span>Tax (${tax}${taxType === 'percentage' ? '%' : '₹'}):</span>
-                <span>+₹${taxAmount.toFixed(2)}</span>
-              </div>
-              ` : ''}
-              
-              <div class="summary-row summary-row-total">
-                <span>Total:</span>
-                <span>₹${total.toFixed(2)}</span>
-              </div>
-            </div>
-            
-            <div class="payment-section">
-              <div class="payment-row">
-                <span>Payment Method:</span>
-                <span>${paymentMethod.toUpperCase()}</span>
-              </div>
-              
-              <div class="payment-row">
-                <span>Paid Amount:</span>
-                <span>₹${paidAmount.toFixed(2)}</span>
-              </div>
-              
-              <div class="payment-row">
-                <span>Payment Status:</span>
-                <span style="color: ${paymentStatus === 'paid' ? '#28a745' : paymentStatus === 'partial' ? '#ffc107' : '#dc3545'}; font-weight: bold;">
-                  ${paymentStatus.toUpperCase()}
-                </span>
-              </div>
-              
-              ${due > 0 && paymentStatus !== 'pending' ? `
-              <div class="payment-row">
-                <span>Due Amount:</span>
-                <span>₹${due.toFixed(2)}</span>
-              </div>
-              ` : ''}
-              
-              ${paymentMethod === 'cash' && paidAmount >= total ? `
-              <div class="payment-row">
-                <span>Change:</span>
-                <span class="change-amount">₹${change.toFixed(2)}</span>
-              </div>
-              ` : ''}
-            </div>
-            
-            <div class="bill-footer">
-              <p>Thank you for your purchase!</p>
-              <p>Goods once sold not returnable</p>
-              <p>** Computer generated bill **</p>
-              ${paymentMethod !== 'cash' && transactionId ? `
-              <p>${paymentMethod.toUpperCase()}: ${transactionId}</p>
-              ` : ''}
-              <div class="created-by">
-                Bill created by: ${createdBy}
-              </div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `;
+    return buildBillSheetHTML(getBillTemplateData(billNumber), { autoPrint: false });
   };
 
   // Download bill as HTML file
@@ -2124,7 +1800,7 @@ const Bill = () => {
     }
   };
 
-  // Handle print - Save to DB then print
+  // Handle print - Save to DB then print unified A4 Bill layout
   const handlePrint = async () => {
     const subtotal = calculateSubtotal();
     if (subtotal === 0) {
@@ -2137,201 +1813,14 @@ const Bill = () => {
     const savedData = billSaved ? { billNumber } : await saveBillToDatabase();
 
     if (savedData) {
-      // Then print
-      // Get the bill content
-      const billContent = billPaperRef.current.outerHTML;
-
-      // Create a new window for printing
       const printWindow = window.open('', '_blank');
 
       if (printWindow) {
-        printWindow.document.write(`
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <title>Bill - ${billNumber}</title>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <style>
-                * {
-                  margin: 0;
-                  padding: 0;
-                  box-sizing: border-box;
-                  border: none;
-                  background: none;
-                  box-shadow: none;
-                  outline: none;
-                }
-                
-                body {
-                  margin: 0;
-                  padding: 0;
-                  width: 80mm;
-                  font-family: 'Courier New', monospace;
-                  font-size: 11px;
-                  line-height: 1.3;
-                  background: white;
-                }
-                
-                #billPaper {
-                  width: 280px;
-                  margin: 0 auto;
-                  padding: 12px;
-                  background: white;
-                  border: none;
-                }
-                
-                .bill-header {
-                  text-align: center;
-                  margin-bottom: 12px;
-                  padding-bottom: 8px;
-                  border-bottom: 1px dashed #000 !important;
-                }
-                
-                .bill-info {
-                  margin: 10px 0;
-                  padding: 6px 0;
-                  border-top: 1px dashed #000 !important;
-                  border-bottom: 1px dashed #000 !important;
-                }
-                
-                .customer-section {
-                  margin: 10px 0;
-                  padding: 6px;
-                  border: 1px solid #ddd !important;
-                }
-                
-                .customer-row {
-                  display: flex;
-                  justify-content: space-between;
-                  margin-bottom: 3px;
-                  font-size: 10px;
-                }
-                
-                .customer-type-badge {
-                  padding: 2px 6px;
-                  border-radius: 3px;
-                  font-size: 9px;
-                  font-weight: bold;
-                }
-                
-                .internal-badge {
-                  background: #cce5ff !important;
-                  color: #004085 !important;
-                }
-                
-                .external-badge {
-                  background: #fff3cd !important;
-                  color: #856404 !important;
-                }
-                
-                .vehicle-section {
-                  margin: 8px 0;
-                  padding: 6px;
-                  border: 1px solid #ddd !important;
-                }
-                
-                .vehicle-row {
-                  display: flex;
-                  justify-content: space-between;
-                  margin-bottom: 4px;
-                  font-size: 10px;
-                }
-                
-                .bill-items-header {
-                  display: grid;
-                  grid-template-columns: 2fr 1fr 1fr 1.5fr;
-                  font-weight: bold;
-                  padding: 4px 0;
-                  border-bottom: 1px solid #000 !important;
-                  font-size: 10px;
-                }
-                
-                .bill-item {
-                  display: grid;
-                  grid-template-columns: 2fr 1fr 1fr 1.5fr;
-                  padding: 3px 0;
-                  border-bottom: 1px dotted #000 !important;
-                  font-size: 9px;
-                }
-                
-                .bill-summary {
-                  margin: 10px 0;
-                  padding: 8px 0;
-                  border-top: 1px solid #000 !important;
-                }
-                
-                .summary-row {
-                  display: flex;
-                  justify-content: space-between;
-                  margin-bottom: 3px;
-                  font-size: 10px;
-                }
-                
-                .summary-row-total {
-                  font-weight: bold;
-                  font-size: 12px;
-                  border-top: 1px dashed #000 !important;
-                  padding-top: 6px;
-                  margin-top: 6px;
-                }
-                
-                .bill-footer {
-                  text-align: center;
-                  margin-top: 15px;
-                  padding-top: 10px;
-                  border-top: 1px dashed #000 !important;
-                  font-size: 8px;
-                }
-                
-                .created-by {
-                  margin-top: 8px;
-                  padding-top: 5px;
-                  border-top: 1px dotted #000 !important;
-                  font-size: 8px;
-                  text-align: center;
-                }
-                
-                input, select, button, textarea {
-                  display: none !important;
-                }
-                
-                .no-print,
-                .payment-section,
-                .discount-section {
-                  display: none !important;
-                }
-                
-                * {
-                  background: white !important;
-                  color: black !important;
-                  -webkit-print-color-adjust: exact;
-                  print-color-adjust: exact;
-                }
-                
-                @page {
-                  size: 80mm auto;
-                  margin: 0;
-                }
-              </style>
-            </head>
-            <body>
-              ${billContent}
-              <script>
-                window.onload = function() {
-                  // Small delay to ensure styles are applied
-                  setTimeout(function() {
-                    window.print();
-                    // Close after print dialog is handled
-                    setTimeout(function() {
-                      window.close();
-                    }, 500);
-                  }, 300);
-                };
-              </script>
-            </body>
-          </html>
-        `);
+        const activeBillNo = savedData.billNumber || billNumber;
+        printWindow.document.open();
+        printWindow.document.write(
+          buildBillSheetHTML(getBillTemplateData(activeBillNo), { autoPrint: true })
+        );
         printWindow.document.close();
 
         // If no phone number (no WhatsApp share needed), auto-reset for next customer
@@ -2347,195 +1836,9 @@ const Bill = () => {
     }
   };
 
-  // Generate professional PDF bill
+  // Generate professional A4 PDF matching the unified Bill layout
   const generateBillPDF = (currentBillNumber) => {
-    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    const pageW = doc.internal.pageSize.getWidth();
-    const margin = 15;
-    const contentW = pageW - margin * 2;
-
-    const activeProducts = selectedProducts.filter(p => p.quantity > 0);
-    const subtotal    = calculateSubtotal();
-    const discAmt     = calculateDiscountAmount();
-    const taxAmt      = calculateTaxAmount();
-    const total       = calculateTotal();
-    const due         = calculateDue();
-    const change      = calculateChange();
-
-    // ── HEADER background ──────────────────────────────────────
-    doc.setFillColor(18, 140, 126); // WhatsApp teal for brand
-    doc.rect(0, 0, pageW, 38, 'F');
-
-    // Shop name
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text(shopDetails.name.toUpperCase(), pageW / 2, 14, { align: 'center' });
-
-    // Address
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    const addrLine = `${shopDetails.address}, ${shopDetails.city}`.trim().replace(/\s+/g, ' ');
-    doc.text(addrLine, pageW / 2, 21, { align: 'center' });
-
-    const contacts = [];
-    if (shopDetails.phone) contacts.push(`Ph: ${shopDetails.phone}`);
-    if (shopDetails.gst)   contacts.push(`GST: ${shopDetails.gst}`);
-    if (contacts.length)   doc.text(contacts.join('   |   '), pageW / 2, 27, { align: 'center' });
-
-    // TAX INVOICE label
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(255, 240, 180);
-    doc.text('TAX INVOICE', pageW / 2, 34, { align: 'center' });
-
-    // ── BILL INFO + CUSTOMER side-by-side ──────────────────────
-    let y = 46;
-    doc.setTextColor(30, 30, 30);
-    doc.setFontSize(9);
-
-    // Left box — Bill details
-    doc.setFillColor(245, 250, 249);
-    doc.roundedRect(margin, y, contentW * 0.48, 30, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(18, 140, 126);
-    doc.text('BILL DETAILS', margin + 4, y + 6);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(50, 50, 50);
-    doc.setFontSize(8.5);
-    doc.text(`Bill No  :  ${currentBillNumber}`, margin + 4, y + 13);
-    doc.text(`Date      :  ${currentDate}`, margin + 4, y + 19);
-    doc.text(`Time      :  ${currentTime}`, margin + 4, y + 25);
-
-    // Right box — Customer details
-    const rxStart = margin + contentW * 0.52;
-    const rxW = contentW * 0.48;
-    doc.setFillColor(245, 250, 249);
-    doc.roundedRect(rxStart, y, rxW, 30, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(18, 140, 126);
-    doc.text('CUSTOMER', rxStart + 4, y + 6);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(50, 50, 50);
-    doc.setFontSize(8.5);
-    doc.text(`Name     :  ${customerName}`, rxStart + 4, y + 13);
-    if (customerPhone) doc.text(`Phone    :  ${customerPhone}`, rxStart + 4, y + 19);
-    if (customerAddress) {
-      const addr = doc.splitTextToSize(`Address :  ${customerAddress}`, rxW - 8);
-      doc.text(addr[0], rxStart + 4, y + 25);
-    }
-    if (customerGST) doc.text(`GSTIN    :  ${customerGST}`, rxStart + 4, y + 25);
-
-    // Vehicle info
-    y += 36;
-    if (vehicleName || vehicleNumber) {
-      doc.setFillColor(255, 251, 235);
-      doc.roundedRect(margin, y, contentW, 10, 2, 2, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(120, 90, 0);
-      doc.setFontSize(8);
-      const vInfo = [vehicleName && `Vehicle: ${vehicleName}`, vehicleNumber && `Reg No: ${vehicleNumber}`].filter(Boolean).join('   |   ');
-      doc.text(vInfo, margin + 4, y + 6.5);
-      y += 14;
-    }
-
-    // ── ITEMS TABLE ───────────────────────────────────────────
-    y += 2;
-    autoTable(doc, {
-      startY: y,
-      head: [['#', 'Item Description', 'Model', 'Qty', 'Unit Price', 'Total']],
-      body: activeProducts.map((p, i) => [
-        i + 1,
-        p.name,
-        p.model || '-',
-        p.quantity,
-        `Rs.${p.sellPrice.toFixed(2)}`,
-        `Rs.${p.total.toFixed(2)}`,
-      ]),
-      headStyles: {
-        fillColor: [18, 140, 126],
-        textColor: 255,
-        fontStyle: 'bold',
-        fontSize: 9,
-        halign: 'center',
-      },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: 10 },
-        1: { cellWidth: 65 },
-        2: { cellWidth: 30 },
-        3: { halign: 'center', cellWidth: 15 },
-        4: { halign: 'right', cellWidth: 28 },
-        5: { halign: 'right', cellWidth: 28, fontStyle: 'bold' },
-      },
-      alternateRowStyles: { fillColor: [240, 250, 248] },
-      bodyStyles: { fontSize: 9, textColor: [40, 40, 40] },
-      margin: { left: margin, right: margin },
-      tableLineColor: [200, 230, 225],
-      tableLineWidth: 0.3,
-    });
-
-    // ── TOTALS SECTION ────────────────────────────────────────
-    const afterTableY = doc.lastAutoTable.finalY + 6;
-    const totW = 80;
-    const totX = pageW - margin - totW;
-    let ty = afterTableY;
-
-    const addTotRow = (label, value, bold = false, color = [40, 40, 40]) => {
-      doc.setFont('helvetica', bold ? 'bold' : 'normal');
-      doc.setFontSize(bold ? 10 : 9);
-      doc.setTextColor(...color);
-      doc.text(label, totX, ty);
-      doc.text(value, pageW - margin, ty, { align: 'right' });
-      ty += 7;
-    };
-
-    doc.setDrawColor(18, 140, 126);
-    doc.setLineWidth(0.4);
-
-    addTotRow('Subtotal', `Rs.${subtotal.toFixed(2)}`);
-    if (discAmt > 0) addTotRow(`Discount (${discount}${discountType === 'percentage' ? '%' : ' Rs.'})`, `-Rs.${discAmt.toFixed(2)}`, false, [180, 60, 60]);
-    if (taxAmt > 0)  addTotRow(`Tax (${tax}${taxType === 'percentage' ? '%' : ' Rs.'})`, `+Rs.${taxAmt.toFixed(2)}`);
-
-    // Total row with background
-    doc.setFillColor(18, 140, 126);
-    doc.roundedRect(totX - 4, ty - 1, totW + 4 + margin - 1, 10, 2, 2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(255, 255, 255);
-    doc.text('TOTAL', totX, ty + 6.5);
-    doc.text(`Rs.${total.toFixed(2)}`, pageW - margin, ty + 6.5, { align: 'right' });
-    ty += 16;
-
-    // Payment info
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(50, 50, 50);
-    addTotRow('Payment Method', paymentMethod.toUpperCase());
-    addTotRow('Amount Paid', `Rs.${paidAmount.toFixed(2)}`);
-
-    const statusColor = paymentStatus === 'paid' ? [0, 150, 100] : paymentStatus === 'partial' ? [180, 120, 0] : [200, 50, 50];
-    addTotRow('Status', paymentStatus.toUpperCase(), true, statusColor);
-    if (due > 0) addTotRow('Balance Due', `Rs.${due.toFixed(2)}`, true, [200, 50, 50]);
-    if (change > 0) addTotRow('Change', `Rs.${change.toFixed(2)}`, false, [0, 150, 100]);
-
-    // ── FOOTER ────────────────────────────────────────────────
-    const footerY = doc.internal.pageSize.getHeight() - 22;
-    doc.setDrawColor(18, 140, 126);
-    doc.setLineWidth(0.5);
-    doc.line(margin, footerY, pageW - margin, footerY);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(18, 140, 126);
-    doc.text('Thank you for your business!', pageW / 2, footerY + 6, { align: 'center' });
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(120, 120, 120);
-    doc.text('Goods once sold are not returnable.  |  This is a computer-generated bill.', pageW / 2, footerY + 12, { align: 'center' });
-    doc.text(`Generated by: ${createdBy}`, pageW / 2, footerY + 17, { align: 'center' });
-
-    return doc;
+    return buildBillPdfDoc(getBillTemplateData(currentBillNumber));
   };
 
   // Handle WhatsApp share — upload PDF for link + open WhatsApp (no auto-download)
@@ -2600,7 +1903,7 @@ const handleWhatsAppShare = async () => {
   const msgLines = [
     `Hello ${customerName || 'Customer'},`,
     '',
-    'Thank you for shopping at *Avva Inventory*!',
+    `Thank you for shopping at *${shopDetails.name}*!`,
     '',
     '```',
     ...billDetailsBlock,
@@ -2609,7 +1912,7 @@ const handleWhatsAppShare = async () => {
     'If you need the bill, click this link to download:',
     pdfUrl,
     '',
-    'For any queries, contact us at Avva Inventory.',
+    `For any queries, contact us at ${shopDetails.name}${shopDetails.phone ? ` (${shopDetails.phone})` : ''}.`,
   ];
   const encodedMessage = encodeURIComponent(msgLines.join('\n'));
   const waUrl = `https://api.whatsapp.com/send?phone=${whatsappNumber}&text=${encodedMessage}`;
@@ -2703,6 +2006,10 @@ const handleWhatsAppShare = async () => {
 
   // Filter out items with quantity 0 for display in bill summary
   const activeProducts = selectedProducts.filter(p => p.quantity > 0);
+  const grossSubtotal = calculateGrossSubtotal();
+  const productDiscountTotal = calculateProductDiscountTotal();
+  const hasProductDiscount = activeProducts.some(p => (p.discPercent || 0) > 0 || (p.discAmt || 0) > 0);
+  const billItemGridCols = hasProductDiscount ? '2.1fr 0.9fr 0.6fr 0.8fr 1fr 1.1fr' : '2.6fr 1fr 0.7fr 1.2fr';
   const subtotal = calculateSubtotal();
   const discountAmount = calculateDiscountAmount();
   const taxAmount = calculateTaxAmount();
@@ -2802,6 +2109,130 @@ const handleWhatsAppShare = async () => {
           )}
         </div>
 
+        {/* Customer Details Entry (outside the bill sheet) */}
+        <div
+          className="no-print"
+          style={{
+            marginBottom: '20px',
+            padding: '16px',
+            backgroundColor: '#0f172a',
+            borderRadius: '10px',
+            border: '1px solid #334155',
+          }}
+        >
+          <div style={{ color: '#f8fafc', fontSize: '14px', fontWeight: '600', marginBottom: '12px' }}>
+            👤 Customer Details
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <select
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerType}
+              onChange={(e) => {
+                setCustomerType(e.target.value);
+                setManualDiscount(false);
+              }}
+            >
+              <option value="external">👤 External Customer</option>
+              <option value="internal">🏢 Internal (Staff)</option>
+            </select>
+
+            <input
+              type="text"
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Customer Name"
+            />
+
+            <input
+              type="text"
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: `1px solid ${fetchingCustomer ? '#3b82f6' : '#334155'}`,
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerPhone}
+              onChange={handlePhoneChange}
+              placeholder={fetchingCustomer ? "Searching..." : "Phone Number"}
+              maxLength="10"
+            />
+
+            <input
+              type="email"
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerEmail}
+              onChange={(e) => setCustomerEmail(e.target.value)}
+              placeholder="Email Address"
+            />
+
+            <input
+              type="text"
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerAddress}
+              onChange={(e) => setCustomerAddress(e.target.value)}
+              placeholder="Address"
+            />
+
+            <input
+              type="text"
+              style={{
+                width: '100%',
+                padding: '9px 10px',
+                borderRadius: '6px',
+                border: '1px solid #334155',
+                backgroundColor: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+              }}
+              value={customerGST}
+              onChange={(e) => setCustomerGST(e.target.value)}
+              placeholder="GST Number (if applicable)"
+            />
+          </div>
+        </div>
+
         <div style={baseStyles.searchSection}>
           <div style={baseStyles.searchBox}>
             <label style={baseStyles.searchLabel}>🔍 Search Products:</label>
@@ -2810,7 +2241,7 @@ const handleWhatsAppShare = async () => {
               style={baseStyles.searchInput}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Type product name or model..."
+              placeholder="Type product name, model, or type..."
               autoComplete="off"
               onFocus={(e) => {
                 e.target.style.borderColor = '#60a5fa';
@@ -2837,9 +2268,31 @@ const handleWhatsAppShare = async () => {
                       onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                     >
                       <div style={baseStyles.resultInfo}>
-                        <div style={baseStyles.resultName}>{product.name}</div>
+                        <div style={{ ...baseStyles.resultName, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>{product.name}</span>
+                          {product.type && (
+                            <span style={{
+                              fontSize: '11px',
+                              fontWeight: '600',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              background: 'rgba(59, 130, 246, 0.18)',
+                              color: '#93c5fd',
+                              border: '1px solid rgba(59, 130, 246, 0.35)',
+                            }}>
+                              {product.type}
+                            </span>
+                          )}
+                        </div>
                         <div style={baseStyles.resultDetails}>
-                          {product.model ? `${product.model} | ` : ''}Stock: <span style={{ color: product.quantity > 0 ? '#34d399' : '#f87171', fontWeight: 'bold' }}>{product.quantity}</span>
+                          {product.type ? `Type: ${product.type} | ` : ''}
+                          {product.model ? `${product.model} | ` : ''}
+                          Stock: <span style={{ color: product.quantity > 0 ? '#34d399' : '#f87171', fontWeight: 'bold' }}>{product.quantity}</span>
+                          {(product.discPercent > 0 || product.unitDiscAmt > 0) && (
+                            <span style={{ color: '#fbbf24', marginLeft: '6px' }}>
+                              | Disc: {product.discPercent}% (₹{(product.unitDiscAmt ?? ((product.sellPrice * product.discPercent) / 100)).toFixed(2)}/unit)
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div style={baseStyles.resultPrice}>₹{product.sellPrice}</div>
@@ -2894,8 +2347,15 @@ const handleWhatsAppShare = async () => {
                   <div style={baseStyles.itemInfo}>
                     <span style={baseStyles.itemName}>{product.name}</span>
                     <span style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
-                      {product.model ? `${product.model} • ` : ''}Stock: {product.maxQuantity}
+                      {product.type ? `Type: ${product.type} • ` : ''}
+                      {product.model ? `${product.model} • ` : ''}
+                      Stock: {product.maxQuantity}
                     </span>
+                    {((product.discPercent || 0) > 0 || (product.discAmt || 0) > 0) && (
+                      <span style={{ fontSize: '11px', color: '#fbbf24', marginTop: '2px' }}>
+                        Disc: {product.discPercent || 0}% (-₹{(product.discAmt || 0).toFixed(2)})
+                      </span>
+                    )}
                   </div>
                   <div style={baseStyles.itemPrice}>₹{product.sellPrice}</div>
 
@@ -2954,7 +2414,7 @@ const handleWhatsAppShare = async () => {
         </div>
       </div>
 
-      {/* Right Panel - Thermal Bill */}
+      {/* Right Panel - A4 Bill */}
       <div style={baseStyles.billPanel} className="no-print">
         <div style={baseStyles.billContainer}>
           <div
@@ -2963,79 +2423,84 @@ const handleWhatsAppShare = async () => {
             ref={billPaperRef}
           >
             <div className="bill-header" style={baseStyles.billHeader}>
-              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '88px', marginBottom: '6px', display: 'block', marginLeft: 'auto', marginRight: 'auto', borderRadius: '4px' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
-              <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
-              <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>
-              {shopDetails.phone && <p style={baseStyles.billHeaderP}>Ph: {shopDetails.phone}</p>}
+              {shopDetails.address && <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>}
+              {shopDetails.city && <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>}
+              {shopDetails.phone && <p style={baseStyles.billHeaderP}>Mobile: {shopDetails.phone}</p>}
               {shopDetails.gst && <p style={baseStyles.billHeaderP}>GST: {shopDetails.gst}</p>}
+              <p style={{ marginTop: '6px', fontSize: '11px', fontWeight: '700', letterSpacing: '1.5px', color: '#0f172a', textTransform: 'uppercase' }}>
+                BILL
+              </p>
             </div>
 
-            <div className="bill-info" style={baseStyles.billInfo}>
-              <div style={baseStyles.billInfoRow}>
-                <span>Bill No:</span>
-                <span style={baseStyles.billNumber}>{billNumber}</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', margin: '10px 0' }}>
+              <div className="bill-info" style={{ ...baseStyles.billInfo, margin: 0, padding: '8px 10px' }}>
+                <div style={{ fontSize: '8.5px', fontWeight: '700', color: '#64748b', letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: '5px' }}>
+                  Bill Details
+                </div>
+                <div style={baseStyles.billInfoRow}>
+                  <span>Bill No:</span>
+                  <span style={{ ...baseStyles.billNumber, fontSize: '9.5px' }}>{billNumber}</span>
+                </div>
+                <div style={baseStyles.billInfoRow}>
+                  <span>Date:</span>
+                  <span>{currentDate}</span>
+                </div>
+                <div style={baseStyles.billInfoRow}>
+                  <span>Time:</span>
+                  <span>{currentTime}</span>
+                </div>
               </div>
-              <div style={baseStyles.billInfoRow}>
-                <span>Date:</span>
-                <span>{currentDate}</span>
-              </div>
-              <div style={baseStyles.billInfoRow}>
-                <span>Time:</span>
-                <span>{currentTime}</span>
-              </div>
-            </div>
 
-            <div className="customer-section" style={baseStyles.customerSection}>
-              <div style={{ fontSize: '9px', fontWeight: '700', color: '#64748b', letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: '6px' }}>
-                Bill To
-              </div>
-              {customerType === 'internal' && (
+              <div className="customer-section" style={{ ...baseStyles.customerSection, margin: 0, padding: '8px 10px' }}>
+                <div style={{ fontSize: '8.5px', fontWeight: '700', color: '#64748b', letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: '5px' }}>
+                  Bill To
+                </div>
                 <div style={baseStyles.customerRow}>
                   <span style={baseStyles.customerLabel}>Customer Type:</span>
                   <span
                     style={{
                       ...baseStyles.customerTypeBadge,
-                      ...baseStyles.internalBadge
+                      ...(customerType === 'internal' ? baseStyles.internalBadge : baseStyles.externalBadge)
                     }}
                   >
-                    🏢 INTERNAL
+                    {customerType === 'internal' ? 'INTERNAL' : 'REGULAR'}
                   </span>
                 </div>
-              )}
 
-              <div style={baseStyles.customerRow}>
-                <span style={baseStyles.customerLabel}>Name:</span>
-                <span style={baseStyles.customerValue}>{customerName}</span>
+                <div style={baseStyles.customerRow}>
+                  <span style={baseStyles.customerLabel}>Name:</span>
+                  <span style={{ ...baseStyles.customerValue, fontWeight: '700' }}>{customerName}</span>
+                </div>
+
+                {customerPhone && (
+                  <div style={baseStyles.customerRow}>
+                    <span style={baseStyles.customerLabel}>Phone:</span>
+                    <span style={baseStyles.customerValue}>{customerPhone}</span>
+                  </div>
+                )}
+
+                {customerEmail && (
+                  <div style={baseStyles.customerRow}>
+                    <span style={baseStyles.customerLabel}>Email:</span>
+                    <span style={baseStyles.customerValue}>{customerEmail}</span>
+                  </div>
+                )}
+
+                {customerAddress && (
+                  <div style={baseStyles.customerRow}>
+                    <span style={baseStyles.customerLabel}>Address:</span>
+                    <span style={baseStyles.customerValue}>{customerAddress}</span>
+                  </div>
+                )}
+
+                {customerGST && (
+                  <div style={baseStyles.customerRow}>
+                    <span style={baseStyles.customerLabel}>GST:</span>
+                    <span style={baseStyles.customerValue}>{customerGST}</span>
+                  </div>
+                )}
               </div>
-
-              {customerPhone && (
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>Phone Number:</span>
-                  <span style={baseStyles.customerValue}>{customerPhone}</span>
-                </div>
-              )}
-
-              {customerEmail && (
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>Email:</span>
-                  <span style={baseStyles.customerValue}>{customerEmail}</span>
-                </div>
-              )}
-
-              {customerAddress && (
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>Address:</span>
-                  <span style={baseStyles.customerValue}>{customerAddress}</span>
-                </div>
-              )}
-
-              {customerGST && (
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>GST:</span>
-                  <span style={baseStyles.customerValue}>{customerGST}</span>
-                </div>
-              )}
             </div>
 
             {/* Vehicle Section */}
@@ -3048,65 +2513,6 @@ const handleWhatsAppShare = async () => {
                 {vehicleNumber && <div><strong>Reg No:</strong> {vehicleNumber}</div>}
               </div>
             )}
-
-            <div style={baseStyles.customerSection} className="no-print">
-              <select
-                style={baseStyles.customerTypeSelect}
-                value={customerType}
-                onChange={(e) => {
-                  setCustomerType(e.target.value);
-                  setManualDiscount(false); // Reset manual discount flag when customer type changes
-                }}
-              >
-                <option value="external">👤 External Customer</option>
-                <option value="internal">🏢 Internal (Staff)</option>
-              </select>
-
-              <input
-                type="text"
-                style={baseStyles.customerInput}
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Customer Name"
-              />
-
-              <input
-                type="text"
-                style={{
-                  ...baseStyles.customerInput,
-                  borderColor: fetchingCustomer ? '#007bff' : '#ddd',
-                  background: fetchingCustomer ? '#f0f7ff' : 'white'
-                }}
-                value={customerPhone}
-                onChange={handlePhoneChange}
-                placeholder={fetchingCustomer ? "Searching..." : "Phone Number"}
-                maxLength="10"
-              />
-
-              <input
-                type="email"
-                style={baseStyles.customerInput}
-                value={customerEmail}
-                onChange={(e) => setCustomerEmail(e.target.value)}
-                placeholder="Email Address"
-              />
-
-              <input
-                type="text"
-                style={baseStyles.customerInput}
-                value={customerAddress}
-                onChange={(e) => setCustomerAddress(e.target.value)}
-                placeholder="Address"
-              />
-
-              <input
-                type="text"
-                style={baseStyles.customerInput}
-                value={customerGST}
-                onChange={(e) => setCustomerGST(e.target.value)}
-                placeholder="GST Number (if applicable)"
-              />
-            </div>
 
             {/* Discount Section - Enhanced */}
             <div style={baseStyles.discountSection} className="no-print">
@@ -3173,10 +2579,16 @@ const handleWhatsAppShare = async () => {
             </div>
 
             <div className="bill-items" style={baseStyles.billItems}>
-              <div className="bill-items-header" style={baseStyles.billItemsHeader}>
+              <div className="bill-items-header" style={{ ...baseStyles.billItemsHeader, gridTemplateColumns: billItemGridCols }}>
                 <span>Item</span>
                 <span style={{ textAlign: 'right' }}>Price</span>
                 <span style={{ textAlign: 'center' }}>Qty</span>
+                {hasProductDiscount && (
+                  <>
+                    <span style={{ textAlign: 'right' }}>Disc %</span>
+                    <span style={{ textAlign: 'right' }}>Disc Amt</span>
+                  </>
+                )}
                 <span style={{ textAlign: 'right' }}>Total</span>
               </div>
               <div>
@@ -3191,15 +2603,13 @@ const handleWhatsAppShare = async () => {
                       className="bill-item"
                       style={{
                         ...baseStyles.billItem,
+                        gridTemplateColumns: billItemGridCols,
                         background: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
                       }}
                     >
                       <span style={baseStyles.billItemName}>
                         <span style={{ fontWeight: '600', color: '#0f172a' }}>
-                          {product.name.length > 14
-                            ? product.name.substring(0, 12) + '...'
-                            : product.name
-                          }
+                          {product.name}
                         </span>
                         {product.model && (
                           <small style={baseStyles.billItemSmall}>{product.model}</small>
@@ -3207,6 +2617,16 @@ const handleWhatsAppShare = async () => {
                       </span>
                       <span style={{ textAlign: 'right' }}>₹{product.sellPrice}</span>
                       <span style={{ textAlign: 'center' }}>{product.quantity}</span>
+                      {hasProductDiscount && (
+                        <>
+                          <span style={{ textAlign: 'right', color: '#b45309' }}>
+                            {(product.discPercent || 0) > 0 ? `${product.discPercent}%` : '-'}
+                          </span>
+                          <span style={{ textAlign: 'right', color: '#dc2626' }}>
+                            {(product.discAmt || 0) > 0 ? `-₹${(product.discAmt || 0).toFixed(2)}` : '-'}
+                          </span>
+                        </>
+                      )}
                       <span style={{ textAlign: 'right', fontWeight: 'bold' }}>₹{product.total.toFixed(2)}</span>
                     </div>
                   ))
@@ -3215,6 +2635,18 @@ const handleWhatsAppShare = async () => {
             </div>
 
             <div className="bill-summary" style={baseStyles.billSummary}>
+              {productDiscountTotal > 0 && (
+                <>
+                  <div className="summary-row" style={baseStyles.summaryRow}>
+                    <span>Gross Amount:</span>
+                    <span>₹{grossSubtotal.toFixed(2)}</span>
+                  </div>
+                  <div className="summary-row" style={baseStyles.summaryRow}>
+                    <span>Product Discount:</span>
+                    <span style={{ color: '#dc2626' }}>-₹{productDiscountTotal.toFixed(2)}</span>
+                  </div>
+                </>
+              )}
               <div className="summary-row" style={baseStyles.summaryRow}>
                 <span>Subtotal:</span>
                 <span>₹{subtotal.toFixed(2)}</span>
