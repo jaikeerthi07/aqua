@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api, { API_BASE_URL } from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
+import { LUCKY_LOGO_DATA_URL } from '../utils/luckyLogoData';
 
 const ServiceBill = () => {
   // State management
@@ -96,7 +97,7 @@ const ServiceBill = () => {
   
   // Shop details (matching Create Bill; overridden by selected company if available)
   const defaultShopDetails = {
-    name: 'Avva Inventory',
+    name: 'Lucky Aquarium',
     address: 'No.20, Satya Sai Nagar',
     city: ' Madhavaram, Chennai, Tamil Nadu 600060',
     phone: '',
@@ -1758,7 +1759,7 @@ const ServiceBill = () => {
         <body>
           <div id="billPaper">
             <div class="bill-header">
-              <img src="/avva-logo.jpeg" class="bill-logo" alt="Avva Inventory Logo">
+              <img src="${LUCKY_LOGO_DATA_URL}" class="bill-logo" alt="Lucky Aquarium Logo">
               <h1>${shopDetails.name}</h1>
               <p>${shopDetails.address}</p>
               <p>${shopDetails.city}</p>
@@ -2034,7 +2035,7 @@ const ServiceBill = () => {
     const due = calculateDue();
     const activeServices = manualServices.filter(s => s.quantity > 0);
 
-    let message = `*Avva Inventory - SERVICE BILL*\n`;
+    let message = `*Lucky Aquarium - SERVICE BILL*\n`;
     message += `${shopDetails.address}\n`;
     message += `${shopDetails.city}\n`;
     if (shopDetails.phone) message += `Ph: ${shopDetails.phone}\n`;
@@ -2061,7 +2062,7 @@ const ServiceBill = () => {
     message += `Status: ${paymentStatus.toUpperCase()}\n`;
     if (due > 0) message += `Due: ₹${due.toFixed(2)}\n`;
     message += `================\n`;
-    message += `Thank you for choosing Avva Inventory!`;
+    message += `Thank you for choosing Lucky Aquarium!`;
     if (shopDetails.phone) message += `\nFor service support, call ${shopDetails.phone}`;
 
     const encodedMessage = encodeURIComponent(message);
@@ -2189,7 +2190,7 @@ const ServiceBill = () => {
     <div style={baseStyles.container}>
       {/* Left Panel - Manual Service Entry */}
       <div style={baseStyles.productPanel} className="no-print">
-        <h2 style={baseStyles.productPanelTitle}>🔧 Create Service Bill - Avva Inventory</h2>
+        <h2 style={baseStyles.productPanelTitle}>🔧 Create Service Bill - Lucky Aquarium</h2>
         
         {error && (
           <div style={{...baseStyles.alert, ...baseStyles.alertError}}>
@@ -2660,7 +2661,7 @@ const ServiceBill = () => {
             ref={billPaperRef}
           >
             <div className="bill-header" style={baseStyles.billHeader}>
-              <img src="/avva-logo.jpeg" alt="Avva Inventory Logo" style={{ maxWidth: '88px', marginBottom: '6px', display: 'block', marginLeft: 'auto', marginRight: 'auto', borderRadius: '4px' }} />
+              <img src="/lucky-aquarium-logo.jpg" alt="Lucky Aquarium Logo" style={{ maxWidth: '88px', marginBottom: '6px', display: 'block', marginLeft: 'auto', marginRight: 'auto', borderRadius: '4px' }} />
               <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
               <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>
               <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>

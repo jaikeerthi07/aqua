@@ -598,7 +598,7 @@ const EmployeeBill = () => {
     const total = parseFloat(bill.total || 0).toFixed(2);
     const paid = parseFloat(bill.paidAmount || bill.paid_amount || 0).toFixed(2);
     const balance = (parseFloat(total) - parseFloat(paid)).toFixed(2);
-    const companyName = bill.company?.name || 'Avva Inventory';
+    const companyName = bill.company?.name || 'Lucky Aquarium';
     const companyAddress = bill.company?.address || 'No.71, M.T.H.road (Opp padi post office), Padi, Chennai - 600 050';
     const companyGst = bill.company?.gst_number || bill.company?.gst || '';
 

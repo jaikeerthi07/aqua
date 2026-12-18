@@ -184,7 +184,7 @@ const Sidebar = ({ isOpen }) => {
       <style>{scrollbarStyles}</style>
       <div style={styles.sidebar} className="sidebar">
         <div style={styles.logoSection}>
-          {isOpen ? "Avva Inventory" : "AI"}
+          {isOpen ? "Lucky Aquarium" : "LA"}
         </div>
 
         <div style={styles.navContainer}>

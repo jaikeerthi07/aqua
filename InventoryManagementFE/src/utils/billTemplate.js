@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { LUCKY_LOGO_DATA_URL, LUCKY_LOGO_WIDTH, LUCKY_LOGO_HEIGHT } from './luckyLogoData';
 
 const escapeHTML = (value) => {
   if (value === null || value === undefined) return '';
@@ -13,6 +14,58 @@ const escapeHTML = (value) => {
 const toNum = (val) => {
   const n = parseFloat(val);
   return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Converts a numeric rupee amount into Indian English words (e.g. Four Thousand Four Hundred and Twenty Five).
+ */
+export const numberToWords = (amount) => {
+  const num = Math.round(toNum(amount));
+  if (num === 0) return 'Zero';
+
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
+    'Seventeen', 'Eighteen', 'Nineteen',
+  ];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const twoDigits = (n) => {
+    if (n < 20) return ones[n];
+    return `${tens[Math.floor(n / 10)]}${n % 10 ? ' ' + ones[n % 10] : ''}`.trim();
+  };
+
+  const threeDigits = (n) => {
+    if (n === 0) return '';
+    if (n < 100) return twoDigits(n);
+    const rem = n % 100;
+    return `${ones[Math.floor(n / 100)]} Hundred${rem ? ' and ' + twoDigits(rem) : ''}`.trim();
+  };
+
+  const parts = [];
+  let rem = num;
+
+  const crore = Math.floor(rem / 10000000);
+  rem %= 10000000;
+  if (crore > 0) parts.push(`${twoDigits(crore)} Crore`);
+
+  const lakh = Math.floor(rem / 100000);
+  rem %= 100000;
+  if (lakh > 0) parts.push(`${twoDigits(lakh)} Lakh`);
+
+  const thousand = Math.floor(rem / 1000);
+  rem %= 1000;
+  if (thousand > 0) parts.push(`${twoDigits(thousand)} Thousand`);
+
+  if (rem > 0) {
+    if (parts.length > 0 && rem < 100) {
+      parts.push(`and ${twoDigits(rem)}`);
+    } else {
+      parts.push(threeDigits(rem));
+    }
+  }
+
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
 };
 
 const formatCustomerTypeLabel = (rawType) => {
@@ -33,16 +86,19 @@ const normalizeBillPayload = (data = {}) => {
 
   const items = Array.isArray(data.items)
     ? data.items.map((it) => {
-        const sellPrice = toNum(it.sellPrice ?? it.sell_price ?? it.price);
+        const sellPrice = toNum(it.sellPrice ?? it.sell_price ?? it.price ?? it.rate);
         const quantity = parseInt(it.quantity ?? it.qty ?? 0, 10) || 0;
+        const grossTotal = toNum(it.grossTotal ?? sellPrice * quantity);
         const discPercent = toNum(it.discPercent ?? it.disc_percent);
         const discAmt = toNum(it.discAmt ?? it.disc_amt);
-        const total = toNum(it.total ?? (sellPrice * quantity - discAmt));
+        const total = toNum(it.total ?? Math.max(0, grossTotal - discAmt));
         return {
           name: it.name || it.productName || it.product_name || 'Unknown',
           model: it.model || it.productModel || it.product_model || '',
+          per: it.per || 'Nos',
           sellPrice,
           quantity,
+          grossTotal,
           discPercent,
           discAmt,
           total,
@@ -55,10 +111,7 @@ const normalizeBillPayload = (data = {}) => {
   );
 
   const productDiscountFromItems = items.reduce((s, it) => s + it.discAmt, 0);
-  const grossFromItems = items.reduce(
-    (s, it) => s + it.sellPrice * it.quantity,
-    0
-  );
+  const grossFromItems = items.reduce((s, it) => s + it.grossTotal, 0);
   const subtotalFromItems = items.reduce((s, it) => s + it.total, 0);
 
   const subtotal =
@@ -120,6 +173,7 @@ const normalizeBillPayload = (data = {}) => {
     summary: {
       grossSubtotal,
       productDiscountTotal,
+      totalDiscount: productDiscountTotal + discountAmount,
       subtotal,
       discountValue,
       discountType,
@@ -141,29 +195,21 @@ const normalizeBillPayload = (data = {}) => {
 };
 
 /**
- * Generates unified A4 print / download HTML matching the Lucky Aquarium Bill UI.
+ * Generates unified A4 print / download HTML following the aquabill.jpeg Estimate Bill template.
  */
 export const buildBillSheetHTML = (rawData, { autoPrint = true } = {}) => {
   const d = normalizeBillPayload(rawData);
-  const gridCols = d.hasProductDiscount
-    ? '2.1fr 0.9fr 0.6fr 0.8fr 1fr 1.1fr'
-    : '2.6fr 1fr 0.7fr 1.2fr';
-
-  const discountLabel =
-    d.summary.discountType === 'percentage' && d.summary.discountValue > 0
-      ? `${d.summary.discountValue}% (₹${d.summary.discountAmount.toFixed(2)})`
-      : `₹${d.summary.discountAmount.toFixed(2)}`;
-
-  const taxLabel =
-    d.summary.taxType === 'percentage' && d.summary.taxValue > 0
-      ? `${d.summary.taxValue}%`
-      : '₹';
+  const customerLocPhone = [d.customer.address, d.customer.phone]
+    .filter(Boolean)
+    .join('-');
+  const billMode = d.payment.dueAmount > 0 ? 'CREDIT' : d.payment.method;
+  const amountWords = numberToWords(d.summary.total);
 
   return `
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Bill - ${escapeHTML(d.billNumber)}</title>
+        <title>Estimate Bill - ${escapeHTML(d.billNumber)}</title>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <style>
@@ -181,292 +227,316 @@ export const buildBillSheetHTML = (rawData, { autoPrint = true } = {}) => {
             padding: 0;
             width: 210mm;
             max-width: 100%;
-            font-family: 'Inter', Arial, sans-serif;
+            font-family: 'Times New Roman', Georgia, serif;
             font-size: 12px;
-            line-height: 1.45;
+            line-height: 1.35;
             background: #fff;
-            color: #0f172a;
+            color: #000;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
           .bill-sheet {
             width: 100%;
             max-width: 190mm;
-            min-height: 268mm;
             margin: 0 auto;
-            padding: 8mm 10mm;
-            display: flex;
-            flex-direction: column;
+            padding: 6mm 6mm;
             background: #fff;
           }
-          .header {
+          .estimate-title {
             text-align: center;
-            margin-bottom: 14px;
-            padding-bottom: 10px;
-            border-bottom: 2px solid #0f172a;
-          }
-          .header h1 {
-            font-size: 22px;
-            font-weight: 800;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-            color: #0f172a;
+            font-size: 14px;
+            font-weight: bold;
             margin-bottom: 4px;
+            letter-spacing: 0.3px;
           }
-          .header p {
-            margin: 2px 0;
-            font-size: 12px;
-            color: #475569;
+          .bill-frame {
+            border: 1.5px solid #000;
           }
-          .bill-label {
-            margin-top: 6px !important;
-            font-size: 12px !important;
-            font-weight: 700 !important;
-            letter-spacing: 1.5px;
-            color: #0f172a !important;
-            text-transform: uppercase;
-          }
-          .top-cards {
+          .header-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 14px;
-            margin: 10px 0 14px 0;
+            grid-template-columns: 1.25fr 1fr;
+            border-bottom: 1.5px solid #000;
           }
-          .card-box {
-            padding: 10px 14px;
-            background: #f8fafc;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-          }
-          .card-title {
-            font-size: 10px;
-            font-weight: 700;
-            color: #64748b;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-            margin-bottom: 6px;
-          }
-          .info-row {
+          .shop-col {
+            padding: 8px 10px;
             display: flex;
-            justify-content: space-between;
-            gap: 8px;
-            font-size: 12px;
-            margin-bottom: 4px;
-            color: #0f172a;
+            align-items: flex-start;
+            gap: 10px;
           }
-          .customer-type {
-            padding: 2px 6px;
-            border-radius: 3px;
-            font-size: 10px;
-            font-weight: bold;
-            background: ${d.customer.isInternal ? '#cce5ff' : '#fff3cd'};
-            color: ${d.customer.isInternal ? '#004085' : '#856404'};
+          .shop-logo {
+            width: 52px;
+            height: 50px;
+            object-fit: contain;
+            border-radius: 4px;
+            flex-shrink: 0;
           }
-          .vehicle-bar {
-            margin: 0 0 12px 0;
-            padding: 7px 12px;
-            background: #f8fafc;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            font-size: 11px;
-            color: #0f172a;
-          }
-          .items {
-            margin: 10px 0 14px 0;
-          }
-          .item-header {
-            display: grid;
-            grid-template-columns: ${gridCols};
-            gap: 8px;
-            font-weight: bold;
-            font-size: 11px;
+          .shop-col h1 {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 20px;
+            font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.4px;
-            padding: 9px 12px;
-            background: #0f172a;
-            color: #ffffff;
-            border-radius: 5px 5px 0 0;
-            align-items: center;
+            margin-bottom: 6px;
           }
-          .item {
-            display: grid;
-            grid-template-columns: ${gridCols};
-            gap: 8px;
-            font-size: 11.5px;
-            padding: 8px 12px;
-            border-bottom: 1px solid #e2e8f0;
-            color: #0f172a;
-            align-items: center;
+          .shop-col p {
+            font-size: 11px;
+            font-weight: 700;
+            margin: 1px 0;
           }
-          .item:nth-child(even) {
-            background: #f8fafc;
+          .meta-col {
+            padding: 8px 10px;
           }
-          .summary {
-            margin: 12px 0;
-            padding-top: 10px;
-            border-top: 1.5px solid #0f172a;
-          }
-          .summary-row {
+          .meta-top {
             display: flex;
             justify-content: space-between;
-            padding: 4px 12px;
-            font-size: 12px;
-            margin-bottom: 3px;
-            color: #334155;
+            gap: 8px;
+            font-size: 11.5px;
+            margin-bottom: 4px;
           }
-          .total {
-            font-weight: 800;
-            font-size: 15px;
-            background: #f1f5f9;
-            border-top: 1.5px solid #0f172a;
-            border-bottom: 1.5px solid #0f172a;
-            padding: 8px 12px;
-            margin: 6px 0;
-            color: #0f172a;
+          .meta-party {
+            font-size: 11.5px;
+            line-height: 1.4;
           }
-          .amount-due {
-            font-weight: bold;
-            color: ${d.payment.dueAmount > 0 ? '#dc2626' : '#059669'};
+          .meta-party .party-name {
+            font-weight: 700;
+            text-transform: uppercase;
           }
-          .footer {
-            text-align: center;
-            margin-top: auto;
-            padding-top: 14px;
-            border-top: 1px dashed #94a3b8;
+          .vehicle-strip {
+            padding: 4px 10px;
+            border-bottom: 1px solid #000;
             font-size: 11px;
-            color: #64748b;
           }
-          .footer p {
-            margin-bottom: 3px;
+          table.items-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+          }
+          table.items-table th,
+          table.items-table td {
+            border-right: 1px solid #000;
+            padding: 4px 6px;
+            font-size: 11.5px;
+            vertical-align: top;
+          }
+          table.items-table th:last-child,
+          table.items-table td:last-child {
+            border-right: none;
+          }
+          table.items-table thead th {
+            border-bottom: 1.5px solid #000;
+            font-weight: 700;
+            text-align: center;
+            background: #fff;
+            padding: 5px 5px;
+          }
+          table.items-table tbody tr.item-row td {
+            border-bottom: none;
+            padding-top: 3px;
+            padding-bottom: 3px;
+          }
+          table.items-table tbody tr.filler-row td {
+            height: 115mm;
+          }
+          .col-sno { width: 6%; text-align: center; }
+          .col-desc { width: 34%; text-align: left; word-wrap: break-word; }
+          .col-qty { width: 7%; text-align: right; }
+          .col-rate { width: 10%; text-align: right; }
+          .col-per { width: 7%; text-align: center; }
+          .col-total { width: 10%; text-align: right; }
+          .col-discp { width: 8%; text-align: right; }
+          .col-disca { width: 8%; text-align: right; }
+          .col-amt { width: 10%; text-align: right; }
+          .net-bar {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 24px;
+            border-top: 1.5px solid #000;
+            border-bottom: 1px solid #000;
+            padding: 6px 10px;
+            font-size: 13px;
+            font-weight: 700;
+          }
+          .words-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 10px;
+            font-size: 12px;
+            gap: 12px;
+          }
+          .words-bar .words-text {
+            font-family: Arial, Helvetica, sans-serif;
+          }
+          .words-bar .note-text {
+            font-weight: 700;
+            white-space: nowrap;
+          }
+          .footer-area {
+            padding: 6px 4px 0 4px;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 11.5px;
+          }
+          .terms-line {
+            font-weight: 700;
+            margin-bottom: 4px;
+          }
+          .ledger-grid {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 16px;
+          }
+          .ledger-table {
+            border-collapse: collapse;
+          }
+          .ledger-table td {
+            padding: 1px 12px 1px 0;
+            font-size: 11.5px;
+          }
+          .ledger-table td.val {
+            text-align: right;
+            font-weight: 600;
+            min-width: 75px;
+          }
+          .meta-foot {
+            text-align: right;
+            font-size: 10.5px;
+            color: #333;
           }
         </style>
       </head>
       <body>
         <div class="bill-sheet">
-          <div class="header">
-            <h1>${escapeHTML(d.shop.name)}</h1>
-            ${d.shop.address ? `<p>${escapeHTML(d.shop.address)}</p>` : ''}
-            ${d.shop.city ? `<p>${escapeHTML(d.shop.city)}</p>` : ''}
-            ${d.shop.phone ? `<p>Mobile: ${escapeHTML(d.shop.phone)}</p>` : ''}
-            ${d.shop.gst ? `<p>GST: ${escapeHTML(d.shop.gst)}</p>` : ''}
-            <p class="bill-label">BILL</p>
-          </div>
+          <div class="estimate-title">Estimate Bill</div>
 
-          <div class="top-cards">
-            <div class="card-box">
-              <div class="card-title">Bill Details</div>
-              <div class="info-row"><span>Bill No:</span><span><strong>${escapeHTML(d.billNumber)}</strong></span></div>
-              <div class="info-row"><span>Date:</span><span>${escapeHTML(d.dateStr)}</span></div>
-              <div class="info-row"><span>Time:</span><span>${escapeHTML(d.timeStr)}</span></div>
-            </div>
-
-            <div class="card-box">
-              <div class="card-title">Bill To</div>
-              <div class="info-row">
-                <span>Customer Type:</span>
-                <span class="customer-type">${escapeHTML(d.customer.typeLabel)}</span>
+          <div class="bill-frame">
+            <div class="header-grid">
+              <div class="shop-col">
+                <img src="${LUCKY_LOGO_DATA_URL}" alt="Lucky Aquarium Logo" class="shop-logo" />
+                <div>
+                  <h1>${escapeHTML(d.shop.name)}</h1>
+                  ${d.shop.address ? `<p>${escapeHTML(d.shop.address)}</p>` : ''}
+                  ${d.shop.city ? `<p>${escapeHTML(d.shop.city)}</p>` : ''}
+                  ${d.shop.phone ? `<p>Phone : ${escapeHTML(d.shop.phone)}</p>` : ''}
+                  ${d.shop.gst ? `<p>GST : ${escapeHTML(d.shop.gst)}</p>` : ''}
+                </div>
               </div>
-              <div class="info-row">
-                <span>Name:</span>
-                <span><strong>${escapeHTML(d.customer.name)}</strong></span>
+
+              <div class="meta-col">
+                <div class="meta-top">
+                  <span><strong>INV.No:</strong> ${escapeHTML(d.billNumber)}</span>
+                  <span><strong>Date:</strong> ${escapeHTML(d.dateStr)}</span>
+                </div>
+                <div class="meta-party">
+                  <div>${escapeHTML(billMode)}</div>
+                  <div class="party-name">${escapeHTML(d.customer.name)}</div>
+                  ${customerLocPhone ? `<div>${escapeHTML(customerLocPhone)}</div>` : ''}
+                  ${d.customer.gst ? `<div>GST: ${escapeHTML(d.customer.gst)}</div>` : ''}
+                </div>
               </div>
-              ${d.customer.phone ? `<div class="info-row"><span>Phone:</span><span>${escapeHTML(d.customer.phone)}</span></div>` : ''}
-              ${d.customer.email ? `<div class="info-row"><span>Email:</span><span>${escapeHTML(d.customer.email)}</span></div>` : ''}
-              ${d.customer.address ? `<div class="info-row"><span>Address:</span><span>${escapeHTML(d.customer.address)}</span></div>` : ''}
-              ${d.customer.gst ? `<div class="info-row"><span>GST:</span><span>${escapeHTML(d.customer.gst)}</span></div>` : ''}
             </div>
-          </div>
 
-          ${
-            d.vehicle.name || d.vehicle.number
-              ? `<div class="vehicle-bar">
-                  ${d.vehicle.name ? `<strong>Vehicle:</strong> ${escapeHTML(d.vehicle.name)}` : ''}
-                  ${d.vehicle.name && d.vehicle.number ? ' &nbsp;|&nbsp; ' : ''}
-                  ${d.vehicle.number ? `<strong>Reg No:</strong> ${escapeHTML(d.vehicle.number)}` : ''}
-                </div>`
-              : ''
-          }
-
-          <div class="items">
-            <div class="item-header">
-              <span>Item</span>
-              <span style="text-align: right;">Price</span>
-              <span style="text-align: center;">Qty</span>
-              ${
-                d.hasProductDiscount
-                  ? `<span style="text-align: right;">Disc %</span>
-                     <span style="text-align: right;">Disc Amt</span>`
-                  : ''
-              }
-              <span style="text-align: right;">Total</span>
-            </div>
             ${
-              d.items.length > 0
-                ? d.items
-                    .map(
-                      (item) => `
-                  <div class="item">
-                    <span><strong>${escapeHTML(item.name)}</strong>${
-                        item.model
-                          ? ` <small style="color:#64748b;">(${escapeHTML(item.model)})</small>`
-                          : ''
-                      }</span>
-                    <span style="text-align: right;">₹${item.sellPrice.toFixed(2)}</span>
-                    <span style="text-align: center;">${item.quantity}</span>
-                    ${
-                      d.hasProductDiscount
-                        ? `<span style="text-align: right; color:#b45309;">${
-                            item.discPercent > 0 ? `${item.discPercent}%` : '-'
-                          }</span>
-                           <span style="text-align: right; color:#dc2626;">${
-                             item.discAmt > 0 ? `-₹${item.discAmt.toFixed(2)}` : '-'
-                           }</span>`
-                        : ''
-                    }
-                    <span style="text-align: right; font-weight: bold;">₹${item.total.toFixed(2)}</span>
+              d.vehicle.name || d.vehicle.number
+                ? `<div class="vehicle-strip">
+                    ${d.vehicle.name ? `<strong>Vehicle:</strong> ${escapeHTML(d.vehicle.name)}` : ''}
+                    ${d.vehicle.name && d.vehicle.number ? ' &nbsp;|&nbsp; ' : ''}
+                    ${d.vehicle.number ? `<strong>Reg No:</strong> ${escapeHTML(d.vehicle.number)}` : ''}
                   </div>`
-                    )
-                    .join('')
-                : `<div class="item"><span>No items found</span><span></span><span></span>${
-                    d.hasProductDiscount ? '<span></span><span></span>' : ''
-                  }<span></span></div>`
+                : ''
             }
+
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th class="col-sno">Sno.</th>
+                  <th class="col-desc" style="text-align:left;">Description of Goods.</th>
+                  <th class="col-qty">Qty</th>
+                  <th class="col-rate">Rate.</th>
+                  <th class="col-per">Per</th>
+                  <th class="col-total">Total</th>
+                  <th class="col-discp">Disc%</th>
+                  <th class="col-disca">DiscAmt</th>
+                  <th class="col-amt">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  d.items.length > 0
+                    ? d.items
+                        .map(
+                          (item, idx) => `
+                        <tr class="item-row">
+                          <td class="col-sno">${idx + 1}</td>
+                          <td class="col-desc">${escapeHTML(item.name)}${
+                            item.model ? ` (${escapeHTML(item.model)})` : ''
+                          }</td>
+                          <td class="col-qty">${item.quantity}</td>
+                          <td class="col-rate">${item.sellPrice.toFixed(2)}</td>
+                          <td class="col-per">${escapeHTML(item.per)}</td>
+                          <td class="col-total">${item.grossTotal.toFixed(2)}</td>
+                          <td class="col-discp">${item.discPercent.toFixed(2)}</td>
+                          <td class="col-disca">${item.discAmt.toFixed(2)}</td>
+                          <td class="col-amt">${item.total.toFixed(2)}</td>
+                        </tr>`
+                        )
+                        .join('')
+                    : `<tr class="item-row"><td colspan="9" style="text-align:center; padding:12px;">No items in bill</td></tr>`
+                }
+                <tr class="filler-row">
+                  <td class="col-sno"></td>
+                  <td class="col-desc"></td>
+                  <td class="col-qty"></td>
+                  <td class="col-rate"></td>
+                  <td class="col-per"></td>
+                  <td class="col-total"></td>
+                  <td class="col-discp"></td>
+                  <td class="col-disca"></td>
+                  <td class="col-amt"></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="net-bar">
+              <span>P.Disc: &nbsp; ${d.summary.totalDiscount.toFixed(2)}</span>
+              ${d.summary.taxAmount > 0 ? `<span>Tax: &nbsp; ${d.summary.taxAmount.toFixed(2)}</span>` : ''}
+              <span>NET AMOUNT: &nbsp; ${d.summary.total.toFixed(2)}</span>
+            </div>
+
+            <div class="words-bar">
+              <span class="words-text">Rs. ${escapeHTML(amountWords)} only</span>
+              <span class="note-text">CR/DR NOTE-0</span>
+            </div>
           </div>
 
-          <div class="summary">
-            ${
-              d.summary.productDiscountTotal > 0
-                ? `<div class="summary-row"><span>Gross Amount:</span><span>₹${d.summary.grossSubtotal.toFixed(2)}</span></div>
-                   <div class="summary-row"><span>Product Discount:</span><span style="color:#dc2626;">-₹${d.summary.productDiscountTotal.toFixed(2)}</span></div>`
-                : ''
-            }
-            <div class="summary-row"><span>Subtotal:</span><span>₹${d.summary.subtotal.toFixed(2)}</span></div>
-            ${
-              d.summary.discountAmount > 0
-                ? `<div class="summary-row"><span>Discount:</span><span style="color:#dc2626;">-${discountLabel}</span></div>`
-                : ''
-            }
-            ${
-              d.summary.taxAmount > 0
-                ? `<div class="summary-row"><span>Tax (${taxLabel}):</span><span>+₹${d.summary.taxAmount.toFixed(2)}</span></div>`
-                : ''
-            }
-            <div class="summary-row total"><span>Total:</span><span>₹${d.summary.total.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Payment Method:</span><span>${escapeHTML(d.payment.method)}</span></div>
-            <div class="summary-row"><span>Paid:</span><span>₹${d.payment.paidAmount.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Change:</span><span>₹${d.payment.changeAmount.toFixed(2)}</span></div>
-            <div class="summary-row"><span>Due:</span><span class="amount-due">₹${d.payment.dueAmount.toFixed(2)}</span></div>
-          </div>
+          <div class="footer-area">
+            <div class="terms-line">** Goods once sold cannot be taken back or exchanged **</div>
+            <div class="ledger-grid">
+              <table class="ledger-table">
+                <tr>
+                  <td>ESTIMATE AMT :</td>
+                  <td class="val">${d.summary.total.toFixed(2)}</td>
+                </tr>
+                <tr>
+                  <td>RECEIVED AMT :</td>
+                  <td class="val">${d.payment.paidAmount.toFixed(2)}</td>
+                </tr>
+                <tr>
+                  <td>${d.payment.changeAmount > 0 ? 'CHANGE AMT :' : 'TOTAL BALANCE :'}</td>
+                  <td class="val">${(d.payment.changeAmount > 0 ? d.payment.changeAmount : d.payment.dueAmount).toFixed(2)}</td>
+                </tr>
+              </table>
 
-          <div class="footer">
-            <p><strong>Thank you for your purchase!</strong></p>
-            <p>Goods once sold will not be taken back | ** Computer generated bill **</p>
-            ${
-              d.payment.method !== 'CASH' && d.payment.transactionId
-                ? `<p>${escapeHTML(d.payment.method)}: ${escapeHTML(d.payment.transactionId)}</p>`
-                : ''
-            }
-            ${d.createdBy ? `<p>Bill created by: ${escapeHTML(d.createdBy)}</p>` : ''}
+              <div class="meta-foot">
+                ${
+                  d.payment.method !== 'CASH' && d.payment.transactionId
+                    ? `<div>${escapeHTML(d.payment.method)}: ${escapeHTML(d.payment.transactionId)}</div>`
+                    : ''
+                }
+                ${d.createdBy ? `<div>Bill created by: ${escapeHTML(d.createdBy)}</div>` : ''}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -488,336 +558,205 @@ export const buildBillSheetHTML = (rawData, { autoPrint = true } = {}) => {
 };
 
 /**
- * Generates an A4 jsPDF document matching the unified Lucky Aquarium Bill UI
- * (used when uploading/sending the PDF over WhatsApp).
+ * Generates an A4 jsPDF document matching the aquabill.jpeg Estimate Bill template.
  */
 export const buildBillPdfDoc = (rawData) => {
   const d = normalizeBillPayload(rawData);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  const margin = 15;
-  const contentW = pageW - margin * 2; // 180mm
+  const margin = 10;
+  const contentW = pageW - margin * 2; // 190mm
 
-  // ── HEADER ────────────────────────────────────────────────
-  let y = 16;
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.text(d.shop.name.toUpperCase(), pageW / 2, y, { align: 'center' });
-  y += 5.5;
+  // Title above box
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(12);
+  doc.text('Estimate Bill', pageW / 2, 12, { align: 'center' });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(71, 85, 105);
-  const addrLine = [d.shop.address, d.shop.city]
-    .filter(Boolean)
-    .join(', ')
-    .trim()
-    .replace(/\s+/g, ' ');
-  if (addrLine) {
-    doc.text(addrLine, pageW / 2, y, { align: 'center' });
-    y += 4.5;
+  const frameTop = 14.5;
+  const headerH = 29;
+  const splitX = margin + contentW * 0.56;
+
+  // Header outer box
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  doc.rect(margin, frameTop, contentW, headerH);
+
+  // Left: Shop details + Lucky Aquarium logo
+  const logoW = 16;
+  const logoH = (logoW * LUCKY_LOGO_HEIGHT) / LUCKY_LOGO_WIDTH;
+  try {
+    doc.addImage(LUCKY_LOGO_DATA_URL, 'JPEG', margin + 2.5, frameTop + 3, logoW, logoH);
+  } catch (e) {
+    // Fallback if image embedding fails
   }
-
-  const contacts = [];
-  if (d.shop.phone) contacts.push(`Mobile: ${d.shop.phone}`);
-  if (d.shop.gst) contacts.push(`GST: ${d.shop.gst}`);
-  if (contacts.length) {
-    doc.text(contacts.join('   |   '), pageW / 2, y, { align: 'center' });
-    y += 5.5;
-  }
+  const shopTextX = margin + 21;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('BILL', pageW / 2, y, { align: 'center' });
-  y += 3.5;
+  doc.setFontSize(14);
+  doc.text(d.shop.name.toUpperCase(), shopTextX, frameTop + 6.5);
 
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.7);
-  doc.line(margin, y, pageW - margin, y);
-  y += 6;
-
-  // ── BILL DETAILS + BILL TO side-by-side cards ─────────────
-  const gap = 6;
-  const leftW = (contentW - gap) / 2;
-  const rightX = margin + leftW + gap;
-  const rightW = leftW;
-
-  const billToRows = [
-    { label: 'Name:', value: d.customer.name, bold: true },
-    ...(d.customer.phone ? [{ label: 'Phone:', value: d.customer.phone }] : []),
-    ...(d.customer.email ? [{ label: 'Email:', value: d.customer.email }] : []),
-    ...(d.customer.address ? [{ label: 'Address:', value: d.customer.address }] : []),
-    ...(d.customer.gst ? [{ label: 'GST:', value: d.customer.gst }] : []),
-  ];
-  const cardH = Math.max(30, 17 + billToRows.length * 5.8);
-
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, y, leftW, cardH, 2, 2, 'FD');
-  doc.roundedRect(rightX, y, rightW, cardH, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
+  doc.setFont('times', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('BILL DETAILS', margin + 4, y + 6);
-  doc.text('BILL TO', rightX + 4, y + 6);
-
-  // Left card key/value rows (value right-aligned)
-  const leftRows = [
-    { label: 'Bill No:', value: d.billNumber, bold: true },
-    { label: 'Date:', value: d.dateStr },
-    { label: 'Time:', value: d.timeStr },
-  ];
-  let ly = y + 12.5;
-  leftRows.forEach((row) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text(row.label, margin + 4, ly);
-    doc.setFont('helvetica', row.bold ? 'bold' : 'normal');
-    doc.text(String(row.value || ''), margin + leftW - 4, ly, { align: 'right' });
-    ly += 6;
-  });
-
-  // Right card: Customer Type badge + Name/Phone/Address rows
-  let ry = y + 12.5;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Customer Type:', rightX + 4, ry);
-
-  const badgeText = d.customer.typeLabel;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  const badgeW = doc.getTextWidth(badgeText) + 4;
-  const badgeX = rightX + rightW - 4 - badgeW;
-  if (d.customer.isInternal) {
-    doc.setFillColor(204, 229, 255);
-    doc.setTextColor(0, 64, 133);
-  } else {
-    doc.setFillColor(255, 243, 205);
-    doc.setTextColor(133, 100, 4);
+  let sy = frameTop + 12.5;
+  if (d.shop.address) {
+    const addrLines = doc.splitTextToSize(d.shop.address, splitX - shopTextX - 4);
+    doc.text(addrLines[0] || '', shopTextX, sy);
+    sy += 4;
   }
-  doc.roundedRect(badgeX, ry - 3.6, badgeW, 4.8, 0.8, 0.8, 'F');
-  doc.text(badgeText, badgeX + badgeW / 2, ry - 0.3, { align: 'center' });
-  ry += 6;
-
-  billToRows.forEach((row) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text(row.label, rightX + 4, ry);
-    doc.setFont('helvetica', row.bold ? 'bold' : 'normal');
-    const maxValW = rightW - 26;
-    const fitted = doc.splitTextToSize(String(row.value || ''), maxValW);
-    doc.text(fitted[0] || '', rightX + rightW - 4, ry, { align: 'right' });
-    ry += 5.8;
-  });
-
-  y += cardH + 6;
-
-  if (d.vehicle.name || d.vehicle.number) {
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(margin, y, contentW, 9.5, 2, 2, 'FD');
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.setFontSize(8.5);
-    const vInfo = [
-      d.vehicle.name && `Vehicle: ${d.vehicle.name}`,
-      d.vehicle.number && `Reg No: ${d.vehicle.number}`,
-    ]
-      .filter(Boolean)
-      .join('   |   ');
-    doc.text(vInfo, margin + 4, y + 6.2);
-    y += 13;
+  if (d.shop.city) {
+    doc.text(d.shop.city, shopTextX, sy);
+    sy += 4;
+  }
+  if (d.shop.phone) {
+    doc.text(`Phone : ${d.shop.phone}`, shopTextX, sy);
+    sy += 4;
+  }
+  if (d.shop.gst) {
+    doc.text(`GST : ${d.shop.gst}`, shopTextX, sy);
   }
 
-  // ── ITEMS TABLE (Widths sum to exact 180mm = contentW) ────
+  // Right: INV.No, Date, Party
+  doc.setFont('times', 'bold');
+  doc.setFontSize(9);
+  doc.text(`INV.No: ${d.billNumber}`, splitX + 2, frameTop + 5.5);
+  doc.text(`Date: ${d.dateStr}`, pageW - margin - 3, frameTop + 5.5, { align: 'right' });
+
+  const billMode = d.payment.dueAmount > 0 ? 'CREDIT' : d.payment.method;
+  doc.setFont('times', 'normal');
+  doc.setFontSize(9);
+  doc.text(billMode, splitX + 2, frameTop + 10.5);
+
+  doc.setFont('times', 'bold');
+  doc.text(String(d.customer.name || '').toUpperCase(), splitX + 2, frameTop + 15);
+
+  doc.setFont('times', 'normal');
+  const customerLocPhone = [d.customer.address, d.customer.phone].filter(Boolean).join('-');
+  if (customerLocPhone) {
+    const cLines = doc.splitTextToSize(customerLocPhone, pageW - margin - splitX - 4);
+    doc.text(cLines[0] || '', splitX + 2, frameTop + 19.5);
+  }
+
+  const tableStartY = frameTop + headerH;
+
+  // Column widths summing to 190mm
+  const colWidths = [10, 66, 12, 19, 13, 20, 15, 16, 19];
+
   autoTable(doc, {
-    startY: y,
-    theme: 'plain',
-    head: [
-      d.hasProductDiscount
-        ? ['ITEM', 'PRICE', 'QTY', 'DISC %', 'DISC AMT', 'TOTAL']
-        : ['ITEM', 'PRICE', 'QTY', 'TOTAL'],
-    ],
-    body: d.items.map((p) =>
-      d.hasProductDiscount
-        ? [
-            p.model ? `${p.name} (${p.model})` : p.name,
-            `Rs.${p.sellPrice.toFixed(2)}`,
-            p.quantity,
-            p.discPercent > 0 ? `${p.discPercent}%` : '-',
-            p.discAmt > 0 ? `-Rs.${p.discAmt.toFixed(2)}` : '-',
-            `Rs.${p.total.toFixed(2)}`,
-          ]
-        : [
-            p.model ? `${p.name} (${p.model})` : p.name,
-            `Rs.${p.sellPrice.toFixed(2)}`,
-            p.quantity,
-            `Rs.${p.total.toFixed(2)}`,
-          ]
-    ),
+    startY: tableStartY,
+    theme: 'grid',
+    head: [[
+      'Sno.',
+      'Description of Goods.',
+      'Qty',
+      'Rate.',
+      'Per',
+      'Total',
+      'Disc%',
+      'DiscAmt',
+      'Amount',
+    ]],
+    body: d.items.map((p, idx) => [
+      idx + 1,
+      p.model ? `${p.name} (${p.model})` : p.name,
+      p.quantity,
+      p.sellPrice.toFixed(2),
+      p.per || 'Nos',
+      p.grossTotal.toFixed(2),
+      p.discPercent.toFixed(2),
+      p.discAmt.toFixed(2),
+      p.total.toFixed(2),
+    ]),
     headStyles: {
-      fillColor: [15, 23, 42],
-      textColor: 255,
+      fillColor: [255, 255, 255],
+      textColor: [0, 0, 0],
+      font: 'times',
       fontStyle: 'bold',
-      fontSize: 9,
-      cellPadding: { top: 3, right: 4, bottom: 3, left: 4 },
+      fontSize: 8.5,
+      lineColor: [0, 0, 0],
+      lineWidth: 0.35,
+      cellPadding: { top: 2, right: 2, bottom: 2, left: 2 },
     },
-    didParseCell: (data) => {
-      if (data.section === 'head') {
-        if (d.hasProductDiscount) {
-          if (data.column.index === 2) data.cell.styles.halign = 'center';
-          if ([1, 3, 4, 5].includes(data.column.index)) data.cell.styles.halign = 'right';
-        } else {
-          if (data.column.index === 2) data.cell.styles.halign = 'center';
-          if (data.column.index === 1 || data.column.index === 3) data.cell.styles.halign = 'right';
-        }
-      }
-      if (data.section === 'body' && data.column.index === 0) {
-        data.cell.styles.fontStyle = 'bold';
-      }
-    },
-    columnStyles: d.hasProductDiscount
-      ? {
-          0: { halign: 'left', cellWidth: 68 },
-          1: { halign: 'right', cellWidth: 26 },
-          2: { halign: 'center', cellWidth: 16 },
-          3: { halign: 'right', cellWidth: 20, textColor: [180, 83, 9] },
-          4: { halign: 'right', cellWidth: 24, textColor: [220, 38, 38] },
-          5: { halign: 'right', cellWidth: 26, fontStyle: 'bold' },
-        }
-      : {
-          0: { halign: 'left', cellWidth: 96 },
-          1: { halign: 'right', cellWidth: 32 },
-          2: { halign: 'center', cellWidth: 20 },
-          3: { halign: 'right', cellWidth: 32, fontStyle: 'bold' },
-        },
-    alternateRowStyles: { fillColor: [248, 250, 252] },
     bodyStyles: {
-      fontSize: 9.5,
-      textColor: [15, 23, 42],
-      cellPadding: { top: 3, right: 4, bottom: 3, left: 4 },
-      lineWidth: { bottom: 0.25 },
-      lineColor: [226, 232, 240],
+      font: 'times',
+      fontSize: 8.5,
+      textColor: [0, 0, 0],
+      lineColor: [0, 0, 0],
+      lineWidth: 0.25,
+      cellPadding: { top: 1.8, right: 2, bottom: 1.8, left: 2 },
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: colWidths[0] },
+      1: { halign: 'left', cellWidth: colWidths[1] },
+      2: { halign: 'right', cellWidth: colWidths[2] },
+      3: { halign: 'right', cellWidth: colWidths[3] },
+      4: { halign: 'center', cellWidth: colWidths[4] },
+      5: { halign: 'right', cellWidth: colWidths[5] },
+      6: { halign: 'right', cellWidth: colWidths[6] },
+      7: { halign: 'right', cellWidth: colWidths[7] },
+      8: { halign: 'right', cellWidth: colWidths[8] },
     },
     margin: { left: margin, right: margin },
   });
 
-  // ── FULL-WIDTH SUMMARY & PAYMENT BLOCK (matches print UI) ───
-  let ty = (doc.lastAutoTable?.finalY || y) + 7;
-  if (ty > pageH - 72) {
-    doc.addPage();
-    ty = 20;
+  // Draw vertical column lines down to summary bar if space remains
+  let ty = doc.lastAutoTable?.finalY || tableStartY + 20;
+  const minSummaryY = Math.max(ty + 4, pageH - 58);
+  if (minSummaryY > ty && minSummaryY < pageH - 35) {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.3);
+    doc.rect(margin, ty, contentW, minSummaryY - ty);
+    let cx = margin;
+    for (let i = 0; i < colWidths.length - 1; i++) {
+      cx += colWidths[i];
+      doc.line(cx, ty, cx, minSummaryY);
+    }
+    ty = minSummaryY;
   }
 
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.5);
-  doc.line(margin, ty, pageW - margin, ty);
-  ty += 6;
+  // Net Amount bar
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  doc.rect(margin, ty, contentW, 8.5);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10);
+  doc.text(`P.Disc:  ${d.summary.totalDiscount.toFixed(2)}`, pageW - margin - 52, ty + 5.7, { align: 'right' });
+  doc.text(`NET AMOUNT:  ${d.summary.total.toFixed(2)}`, pageW - margin - 3, ty + 5.7, { align: 'right' });
+  ty += 8.5;
 
-  const addFullRow = (label, value, bold = false, color = [51, 65, 85]) => {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal');
-    doc.setFontSize(bold ? 10 : 9.5);
-    doc.setTextColor(...color);
-    doc.text(label, margin + 4, ty);
-    doc.text(value, pageW - margin - 4, ty, { align: 'right' });
-    ty += 6.2;
-  };
-
-  if (d.summary.productDiscountTotal > 0) {
-    addFullRow('Gross Amount:', `Rs.${d.summary.grossSubtotal.toFixed(2)}`);
-    addFullRow(
-      'Product Discount:',
-      `-Rs.${d.summary.productDiscountTotal.toFixed(2)}`,
-      false,
-      [220, 38, 38]
-    );
-  }
-  addFullRow('Subtotal:', `Rs.${d.summary.subtotal.toFixed(2)}`);
-
-  if (d.summary.discountAmount > 0) {
-    const discLabel =
-      d.summary.discountType === 'percentage' && d.summary.discountValue > 0
-        ? `Discount (${d.summary.discountValue}%):`
-        : 'Discount:';
-    addFullRow(
-      discLabel,
-      `-Rs.${d.summary.discountAmount.toFixed(2)}`,
-      false,
-      [220, 38, 38]
-    );
-  }
-
-  if (d.summary.taxAmount > 0) {
-    const taxText =
-      d.summary.taxType === 'percentage' && d.summary.taxValue > 0
-        ? `Tax (${d.summary.taxValue}%):`
-        : 'Tax:';
-    addFullRow(taxText, `+Rs.${d.summary.taxAmount.toFixed(2)}`);
-  }
-
-  // Full-width Total highlight bar
-  ty += 1;
-  doc.setFillColor(241, 245, 249);
-  doc.rect(margin, ty - 5, contentW, 9.5, 'F');
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.55);
-  doc.line(margin, ty - 5, pageW - margin, ty - 5);
-  doc.line(margin, ty + 4.5, pageW - margin, ty + 4.5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Total:', margin + 4, ty + 1.2);
-  doc.text(`Rs.${d.summary.total.toFixed(2)}`, pageW - margin - 4, ty + 1.2, {
-    align: 'right',
-  });
-  ty += 11;
-
-  // Payment breakdown rows (matching print UI)
-  addFullRow('Payment Method:', d.payment.method);
-  addFullRow('Paid:', `Rs.${d.payment.paidAmount.toFixed(2)}`);
-  addFullRow('Change:', `Rs.${d.payment.changeAmount.toFixed(2)}`);
-  addFullRow(
-    'Due:',
-    `Rs.${d.payment.dueAmount.toFixed(2)}`,
-    true,
-    d.payment.dueAmount > 0 ? [220, 38, 38] : [5, 150, 105]
-  );
-
-  // ── FOOTER ────────────────────────────────────────────────
-  const footerY = pageH - 22;
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.35);
-  doc.line(margin, footerY, pageW - margin, footerY);
-
-  doc.setFont('helvetica', 'bold');
+  // Amount in words bar
+  doc.rect(margin, ty, contentW, 8);
+  doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Thank you for your purchase!', pageW / 2, footerY + 6, {
-    align: 'center',
-  });
+  doc.text(`Rs. ${numberToWords(d.summary.total)} only`, margin + 3, ty + 5.3);
+  doc.setFont('times', 'bold');
+  doc.text('CR/DR NOTE-0', pageW - margin - 3, ty + 5.3, { align: 'right' });
+  ty += 12;
+
+  // Footer
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('** Goods once sold cannot be taken back or exchanged **', margin + 1, ty);
+  ty += 5;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    'Goods once sold will not be taken back  |  ** Computer generated bill **',
-    pageW / 2,
-    footerY + 11.5,
-    { align: 'center' }
-  );
+  doc.setFontSize(9);
+  const dueOrChangeLabel = d.payment.changeAmount > 0 ? 'CHANGE AMT :' : 'TOTAL BALANCE :';
+  const dueOrChangeVal = d.payment.changeAmount > 0 ? d.payment.changeAmount : d.payment.dueAmount;
+
+  doc.text('ESTIMATE AMT :', margin + 1, ty);
+  doc.text(d.summary.total.toFixed(2), margin + 50, ty, { align: 'right' });
+  ty += 4.5;
+  doc.text('RECEIVED AMT :', margin + 1, ty);
+  doc.text(d.payment.paidAmount.toFixed(2), margin + 50, ty, { align: 'right' });
+  ty += 4.5;
+  doc.text(dueOrChangeLabel, margin + 1, ty);
+  doc.text(dueOrChangeVal.toFixed(2), margin + 50, ty, { align: 'right' });
+
   if (d.createdBy) {
-    doc.text(`Bill created by: ${d.createdBy}`, pageW / 2, footerY + 16.5, {
-      align: 'center',
-    });
+    doc.setFontSize(8.5);
+    doc.text(`Bill created by: ${d.createdBy}`, pageW - margin - 2, ty, { align: 'right' });
   }
 
   return doc;

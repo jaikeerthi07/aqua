@@ -338,8 +338,22 @@ def create_bill():
                 db.session.rollback()
                 return jsonify({"error": f"Insufficient stock for {product.name}. Available: {product.quantity}"}), 400
             
-            # Calculate item discount and net total from product settings
-            disc_percent, disc_amt, item_total = _compute_product_item_discount(product, quantity)
+            # Allow manual unit price override from Bill page if provided
+            raw_price = item_data.get('sellPrice', item_data.get('rate', item_data.get('price')))
+            if raw_price is not None and raw_price != '':
+                try:
+                    unit_price = float(raw_price)
+                except (TypeError, ValueError):
+                    db.session.rollback()
+                    return jsonify({"error": f"Invalid price for {product.name}"}), 400
+                if unit_price < 0:
+                    db.session.rollback()
+                    return jsonify({"error": f"Price cannot be negative for {product.name}"}), 400
+            else:
+                unit_price = float(product.sell_price or 0)
+
+            # Calculate item discount and net total from product settings with unit_price
+            disc_percent, disc_amt, item_total = _compute_product_item_discount(product, quantity, unit_price=unit_price)
             
             # Create bill item with status (defaults to 'pending' from model)
             bill_item = BillItem(
@@ -347,7 +361,7 @@ def create_bill():
                 product_name=product.name,
                 product_model=product.model or '',
                 product_type=product.type or '',
-                sell_price=product.sell_price,
+                sell_price=unit_price,
                 quantity=quantity,
                 disc_percent=disc_percent,
                 disc_amt=disc_amt,
@@ -363,6 +377,7 @@ def create_bill():
             items_added.append({
                 'name': product.name,
                 'type': product.type or '',
+                'sellPrice': unit_price,
                 'quantity': quantity,
                 'discPercent': disc_percent,
                 'discAmt': disc_amt,

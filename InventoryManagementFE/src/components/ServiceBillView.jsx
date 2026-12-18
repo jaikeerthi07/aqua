@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { LUCKY_LOGO_DATA_URL } from '../utils/luckyLogoData';
 import {
   Wrench,
   Receipt,
@@ -574,7 +575,8 @@ const ServiceBillView = () => {
         </head>
         <body>
           <div class="header">
-            <div class="company-name">Avva Inventory</div>
+            <img src="${LUCKY_LOGO_DATA_URL}" alt="Lucky Aquarium Logo" style="max-width: 72px; margin-bottom: 6px; border-radius: 6px;" />
+            <div class="company-name">Lucky Aquarium</div>
             <div class="company-meta">Workshop & Maintenance Service Center</div>
             <div class="company-meta">No.71, M.T.H.road (Opp padi post office), Padi, Chennai - 600 050</div>
             <div class="bill-badge">SERVICE INVOICE: ${billNum}</div>

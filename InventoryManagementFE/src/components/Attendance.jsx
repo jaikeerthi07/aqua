@@ -1326,7 +1326,7 @@ export default function Attendance() {
                   {/* Company Header */}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #334155", paddingBottom: "8px" }}>
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8", letterSpacing: "1px" }}>AVVA INVENTORY</div>
+                      <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8", letterSpacing: "1px" }}>LUCKY AQUARIUM</div>
                       <div style={{ fontSize: "9px", color: "#94a3b8" }}>OFFICIAL EMPLOYEE ID CARD</div>
                     </div>
                     <div style={{ backgroundColor: "#0284c7", color: "#fff", fontSize: "9px", fontWeight: "bold", padding: "2px 6px", borderRadius: "4px" }}>

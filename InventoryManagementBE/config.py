@@ -2,9 +2,12 @@ import os
 from datetime import timedelta
 
 class Config:
-    # ✅ SQLite - No MySQL server needed! Works directly without any setup.
+    # MySQL configuration
     BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-    SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(BASE_DIR, 'avva_inventory.db')
+    SQLALCHEMY_DATABASE_URI = os.environ.get(
+        'DATABASE_URL',
+        'mysql+pymysql://root:jaikeerthi07a@localhost:3306/lucky_aquarium'
+    )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # File upload configuration

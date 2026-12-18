@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api, { BASE_URL } from '../utils/api';
 import { formatDate, formatTime, formatDateTime, parseDateTime } from '../utils/dateUtils';
-import { buildBillSheetHTML, buildBillPdfDoc } from '../utils/billTemplate';
+import { buildBillSheetHTML, buildBillPdfDoc, numberToWords } from '../utils/billTemplate';
 
 const Bill = () => {
   // State management
@@ -97,7 +97,7 @@ const Bill = () => {
   const baseStyles = {
     container: {
       display: 'grid',
-      gridTemplateColumns: '1fr 440px',
+      gridTemplateColumns: '1fr 520px',
       gap: '24px',
       padding: '24px 20px',
       minHeight: '100vh',
@@ -424,7 +424,7 @@ const Bill = () => {
       marginBottom: '15px',
       borderRadius: '10px',
       width: '100%',
-      maxWidth: '410px',
+      maxWidth: '490px',
       margin: '0 auto',
       boxSizing: 'border-box',
       fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
@@ -1403,6 +1403,7 @@ const Bill = () => {
             name: product.name,
             model: product.model || '',
             type: product.type || '',
+            per: product.per || 'Nos',
             sellPrice: product.sellPrice,
             quantity: 1,
             discPercent: calc.discPercent,
@@ -1461,6 +1462,45 @@ const Bill = () => {
         setTimeout(() => setError(''), 2500);
       }
     }
+  };
+
+  // Update item sell price manually
+  const updatePrice = (productId, newPrice) => {
+    const isBlank = newPrice === '' || newPrice === null || newPrice === undefined;
+    const numericPrice = isBlank ? 0 : Math.max(0, parseFloat(newPrice) || 0);
+
+    setSelectedProducts(prev =>
+      prev.map(p => {
+        if (p.id !== productId) return p;
+        const calc = computeItemDiscountAndTotal({ ...p, sellPrice: numericPrice }, p.quantity);
+        return {
+          ...p,
+          sellPrice: isBlank ? '' : numericPrice,
+          discPercent: calc.discPercent,
+          discAmt: calc.discAmt,
+          grossTotal: calc.grossTotal,
+          total: calc.total,
+        };
+      })
+    );
+  };
+
+  const normalizePriceOnBlur = (productId) => {
+    setSelectedProducts(prev =>
+      prev.map(p => {
+        if (p.id !== productId) return p;
+        const numericPrice = Math.max(0, parseFloat(p.sellPrice) || 0);
+        const calc = computeItemDiscountAndTotal({ ...p, sellPrice: numericPrice }, p.quantity);
+        return {
+          ...p,
+          sellPrice: numericPrice,
+          discPercent: calc.discPercent,
+          discAmt: calc.discAmt,
+          grossTotal: calc.grossTotal,
+          total: calc.total,
+        };
+      })
+    );
   };
 
   // Remove product - Only for complete removal (separate function)
@@ -1656,7 +1696,8 @@ const Bill = () => {
         createdByName: createdBy, // Using the state variable which now has the correct name
         items: activeProducts.map(p => ({
           productId: p.id,
-          quantity: p.quantity
+          quantity: p.quantity,
+          sellPrice: parseFloat(p.sellPrice) || 0
         }))
       };
 
@@ -1716,8 +1757,10 @@ const Bill = () => {
       items: activeItems.map(p => ({
         name: p.name,
         model: p.model,
-        sellPrice: p.sellPrice,
+        per: p.per || 'Nos',
+        sellPrice: parseFloat(p.sellPrice) || 0,
         quantity: p.quantity,
+        grossTotal: p.grossTotal,
         discPercent: p.discPercent || 0,
         discAmt: p.discAmt || 0,
         total: p.total,
@@ -2357,7 +2400,30 @@ const handleWhatsAppShare = async () => {
                       </span>
                     )}
                   </div>
-                  <div style={baseStyles.itemPrice}>₹{product.sellPrice}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <span style={{ color: '#94a3b8', fontSize: '12px', fontWeight: '600' }}>₹</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={product.sellPrice}
+                      onChange={(e) => updatePrice(product.id, e.target.value)}
+                      onBlur={() => normalizePriceOnBlur(product.id)}
+                      title="Edit unit price manually"
+                      style={{
+                        width: '78px',
+                        padding: '5px 7px',
+                        background: '#0f172a',
+                        color: '#f8fafc',
+                        border: '1px solid #475569',
+                        borderRadius: '6px',
+                        fontSize: '13px',
+                        fontWeight: '600',
+                        textAlign: 'right',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
 
                   {/* Clean Modern Quantity Stepper without legacy spinners or badges */}
                   <div style={baseStyles.qtyStepper}>
@@ -2422,99 +2488,148 @@ const handleWhatsAppShare = async () => {
             id="billPaper"
             ref={billPaperRef}
           >
-            <div className="bill-header" style={baseStyles.billHeader}>
-              <h1 style={baseStyles.billHeaderH1}>{shopDetails.name}</h1>
-              {shopDetails.address && <p style={baseStyles.billHeaderP}>{shopDetails.address}</p>}
-              {shopDetails.city && <p style={baseStyles.billHeaderP}>{shopDetails.city}</p>}
-              {shopDetails.phone && <p style={baseStyles.billHeaderP}>Mobile: {shopDetails.phone}</p>}
-              {shopDetails.gst && <p style={baseStyles.billHeaderP}>GST: {shopDetails.gst}</p>}
-              <p style={{ marginTop: '6px', fontSize: '11px', fontWeight: '700', letterSpacing: '1.5px', color: '#0f172a', textTransform: 'uppercase' }}>
-                BILL
-              </p>
+            {/* Estimate Bill Title */}
+            <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '12px', marginBottom: '4px', fontFamily: "'Times New Roman', Georgia, serif", color: '#000' }}>
+              Estimate Bill
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', margin: '10px 0' }}>
-              <div className="bill-info" style={{ ...baseStyles.billInfo, margin: 0, padding: '8px 10px' }}>
-                <div style={{ fontSize: '8.5px', fontWeight: '700', color: '#64748b', letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: '5px' }}>
-                  Bill Details
+            {/* Main Estimate Bill Bordered Frame (matches aquabill.jpeg) */}
+            <div style={{ border: '1.5px solid #000', color: '#000', fontFamily: "'Times New Roman', Georgia, serif" }}>
+              {/* Header Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', borderBottom: '1.5px solid #000' }}>
+                <div style={{ padding: '6px 8px', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                  <img
+                    src="/lucky-aquarium-logo.jpg"
+                    alt="Lucky Aquarium Logo"
+                    style={{ width: '42px', height: '40px', objectFit: 'contain', borderRadius: '4px', flexShrink: 0 }}
+                  />
+                  <div>
+                    <div style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '14px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '3px', lineHeight: 1.15 }}>
+                      {shopDetails.name}
+                    </div>
+                    {shopDetails.address && <div style={{ fontSize: '9px', fontWeight: '700' }}>{shopDetails.address}</div>}
+                    {shopDetails.city && <div style={{ fontSize: '9px', fontWeight: '700' }}>{shopDetails.city}</div>}
+                    {shopDetails.phone && <div style={{ fontSize: '9px', fontWeight: '700' }}>Phone : {shopDetails.phone}</div>}
+                    {shopDetails.gst && <div style={{ fontSize: '9px', fontWeight: '700' }}>GST : {shopDetails.gst}</div>}
+                  </div>
                 </div>
-                <div style={baseStyles.billInfoRow}>
-                  <span>Bill No:</span>
-                  <span style={{ ...baseStyles.billNumber, fontSize: '9.5px' }}>{billNumber}</span>
-                </div>
-                <div style={baseStyles.billInfoRow}>
-                  <span>Date:</span>
-                  <span>{currentDate}</span>
-                </div>
-                <div style={baseStyles.billInfoRow}>
-                  <span>Time:</span>
-                  <span>{currentTime}</span>
+
+                <div style={{ padding: '6px 8px', fontSize: '9.5px', lineHeight: 1.35 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px', marginBottom: '3px' }}>
+                    <span><strong>INV.No:</strong> {billNumber}</span>
+                    <span><strong>Date:</strong> {currentDate}</span>
+                  </div>
+                  <div>{due > 0 ? 'CREDIT' : paymentMethod.toUpperCase()}</div>
+                  <div style={{ fontWeight: '700', textTransform: 'uppercase' }}>{customerName}</div>
+                  {(customerAddress || customerPhone) && (
+                    <div>{[customerAddress, customerPhone].filter(Boolean).join('-')}</div>
+                  )}
+                  {customerGST && <div>GST: {customerGST}</div>}
                 </div>
               </div>
 
-              <div className="customer-section" style={{ ...baseStyles.customerSection, margin: 0, padding: '8px 10px' }}>
-                <div style={{ fontSize: '8.5px', fontWeight: '700', color: '#64748b', letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: '5px' }}>
-                  Bill To
+              {(vehicleName || vehicleNumber) && (
+                <div style={{ padding: '3px 8px', borderBottom: '1px solid #000', fontSize: '9px' }}>
+                  {vehicleName && <span><strong>Vehicle:</strong> {vehicleName}</span>}
+                  {vehicleName && vehicleNumber && ' | '}
+                  {vehicleNumber && <span><strong>Reg No:</strong> {vehicleNumber}</span>}
                 </div>
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>Customer Type:</span>
-                  <span
-                    style={{
-                      ...baseStyles.customerTypeBadge,
-                      ...(customerType === 'internal' ? baseStyles.internalBadge : baseStyles.externalBadge)
-                    }}
-                  >
-                    {customerType === 'internal' ? 'INTERNAL' : 'REGULAR'}
-                  </span>
-                </div>
+              )}
 
-                <div style={baseStyles.customerRow}>
-                  <span style={baseStyles.customerLabel}>Name:</span>
-                  <span style={{ ...baseStyles.customerValue, fontWeight: '700' }}>{customerName}</span>
-                </div>
+              {/* 9-Column Items Table */}
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '8.8px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1.5px solid #000' }}>
+                      <th style={{ width: '6%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'center' }}>Sno.</th>
+                      <th style={{ width: '31%', padding: '3px 3px', borderRight: '1px solid #000', textAlign: 'left' }}>Description of Goods.</th>
+                      <th style={{ width: '7%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>Qty</th>
+                      <th style={{ width: '11%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>Rate.</th>
+                      <th style={{ width: '7%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'center' }}>Per</th>
+                      <th style={{ width: '11%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>Total</th>
+                      <th style={{ width: '8%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>Disc%</th>
+                      <th style={{ width: '8%', padding: '3px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>DiscAmt</th>
+                      <th style={{ width: '11%', padding: '3px 2px', textAlign: 'right' }}>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeProducts.length === 0 ? (
+                      <tr>
+                        <td colSpan="9" style={{ textAlign: 'center', padding: '18px 4px', color: '#64748b' }}>
+                          --- No items in bill ---
+                        </td>
+                      </tr>
+                    ) : (
+                      activeProducts.map((product, idx) => {
+                        const rate = parseFloat(product.sellPrice) || 0;
+                        const gross = rate * (parseInt(product.quantity, 10) || 0);
+                        return (
+                          <tr key={product.id}>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'center' }}>{idx + 1}</td>
+                            <td style={{ padding: '2.5px 3px', borderRight: '1px solid #000', textAlign: 'left', wordBreak: 'break-word' }}>
+                              {product.name}{product.model ? ` (${product.model})` : ''}
+                            </td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>{product.quantity}</td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>{rate.toFixed(2)}</td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'center' }}>{product.per || 'Nos'}</td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>{gross.toFixed(2)}</td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>{(product.discPercent || 0).toFixed(2)}</td>
+                            <td style={{ padding: '2.5px 2px', borderRight: '1px solid #000', textAlign: 'right' }}>{(product.discAmt || 0).toFixed(2)}</td>
+                            <td style={{ padding: '2.5px 2px', textAlign: 'right', fontWeight: '700' }}>{product.total.toFixed(2)}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    {/* Tall spacer row keeping vertical column lines like aquabill.jpeg */}
+                    <tr style={{ height: '70px' }}>
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td style={{ borderRight: '1px solid #000' }} />
+                      <td />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-                {customerPhone && (
-                  <div style={baseStyles.customerRow}>
-                    <span style={baseStyles.customerLabel}>Phone:</span>
-                    <span style={baseStyles.customerValue}>{customerPhone}</span>
-                  </div>
-                )}
+              {/* Net Amount Bar */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '16px', padding: '5px 8px', borderTop: '1.5px solid #000', borderBottom: '1px solid #000', fontSize: '10.5px', fontWeight: '700' }}>
+                <span>P.Disc: {(productDiscountTotal + discountAmount).toFixed(2)}</span>
+                {taxAmount > 0 && <span>Tax: {taxAmount.toFixed(2)}</span>}
+                <span>NET AMOUNT: {total.toFixed(2)}</span>
+              </div>
 
-                {customerEmail && (
-                  <div style={baseStyles.customerRow}>
-                    <span style={baseStyles.customerLabel}>Email:</span>
-                    <span style={baseStyles.customerValue}>{customerEmail}</span>
-                  </div>
-                )}
-
-                {customerAddress && (
-                  <div style={baseStyles.customerRow}>
-                    <span style={baseStyles.customerLabel}>Address:</span>
-                    <span style={baseStyles.customerValue}>{customerAddress}</span>
-                  </div>
-                )}
-
-                {customerGST && (
-                  <div style={baseStyles.customerRow}>
-                    <span style={baseStyles.customerLabel}>GST:</span>
-                    <span style={baseStyles.customerValue}>{customerGST}</span>
-                  </div>
-                )}
+              {/* Amount in Words Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', fontSize: '9.5px', gap: '8px' }}>
+                <span style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}>
+                  Rs. {numberToWords(total)} only
+                </span>
+                <span style={{ fontWeight: '700', whiteSpace: 'nowrap' }}>CR/DR NOTE-0</span>
               </div>
             </div>
 
-            {/* Vehicle Section */}
-
-
-            {/* Display vehicle info in print version */}
-            {(vehicleName || vehicleNumber) && (
-              <div style={{ margin: '5px 0', padding: '3px', background: '#f0f0f0', fontSize: '9px' }} className="no-print-visible">
-                <div><strong>Vehicle:</strong> {vehicleName || '-'}</div>
-                {vehicleNumber && <div><strong>Reg No:</strong> {vehicleNumber}</div>}
+            {/* Footer Ledger Block */}
+            <div style={{ padding: '5px 2px 6px 2px', fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '9.5px', color: '#000' }}>
+              <div style={{ fontWeight: '700', marginBottom: '3px' }}>
+                ** Goods once sold cannot be taken back or exchanged **
               </div>
-            )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+                <div>
+                  <div>ESTIMATE AMT : &nbsp; <strong>{total.toFixed(2)}</strong></div>
+                  <div>RECEIVED AMT : &nbsp; <strong>{paidAmount.toFixed(2)}</strong></div>
+                  <div>{change > 0 ? 'CHANGE AMT' : 'TOTAL BALANCE'} : &nbsp; <strong>{(change > 0 ? change : due).toFixed(2)}</strong></div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '8.5px', color: '#475569' }}>
+                  {createdBy && <div>Bill created by: {createdBy}</div>}
+                </div>
+              </div>
+            </div>
 
-            {/* Discount Section - Enhanced */}
+            {/* Discount Section - Interactive Controls (no-print) */}
             <div style={baseStyles.discountSection} className="no-print">
               <div
                 style={baseStyles.discountHeader}
@@ -2576,121 +2691,6 @@ const handleWhatsAppShare = async () => {
                   Reset to Default
                 </button>
               )}
-            </div>
-
-            <div className="bill-items" style={baseStyles.billItems}>
-              <div className="bill-items-header" style={{ ...baseStyles.billItemsHeader, gridTemplateColumns: billItemGridCols }}>
-                <span>Item</span>
-                <span style={{ textAlign: 'right' }}>Price</span>
-                <span style={{ textAlign: 'center' }}>Qty</span>
-                {hasProductDiscount && (
-                  <>
-                    <span style={{ textAlign: 'right' }}>Disc %</span>
-                    <span style={{ textAlign: 'right' }}>Disc Amt</span>
-                  </>
-                )}
-                <span style={{ textAlign: 'right' }}>Total</span>
-              </div>
-              <div>
-                {activeProducts.length === 0 ? (
-                  <div style={baseStyles.billItemEmpty}>
-                    <span>--- No items in bill ---</span>
-                  </div>
-                ) : (
-                  activeProducts.map((product, idx) => (
-                    <div
-                      key={product.id}
-                      className="bill-item"
-                      style={{
-                        ...baseStyles.billItem,
-                        gridTemplateColumns: billItemGridCols,
-                        background: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
-                      }}
-                    >
-                      <span style={baseStyles.billItemName}>
-                        <span style={{ fontWeight: '600', color: '#0f172a' }}>
-                          {product.name}
-                        </span>
-                        {product.model && (
-                          <small style={baseStyles.billItemSmall}>{product.model}</small>
-                        )}
-                      </span>
-                      <span style={{ textAlign: 'right' }}>₹{product.sellPrice}</span>
-                      <span style={{ textAlign: 'center' }}>{product.quantity}</span>
-                      {hasProductDiscount && (
-                        <>
-                          <span style={{ textAlign: 'right', color: '#b45309' }}>
-                            {(product.discPercent || 0) > 0 ? `${product.discPercent}%` : '-'}
-                          </span>
-                          <span style={{ textAlign: 'right', color: '#dc2626' }}>
-                            {(product.discAmt || 0) > 0 ? `-₹${(product.discAmt || 0).toFixed(2)}` : '-'}
-                          </span>
-                        </>
-                      )}
-                      <span style={{ textAlign: 'right', fontWeight: 'bold' }}>₹{product.total.toFixed(2)}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="bill-summary" style={baseStyles.billSummary}>
-              {productDiscountTotal > 0 && (
-                <>
-                  <div className="summary-row" style={baseStyles.summaryRow}>
-                    <span>Gross Amount:</span>
-                    <span>₹{grossSubtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="summary-row" style={baseStyles.summaryRow}>
-                    <span>Product Discount:</span>
-                    <span style={{ color: '#dc2626' }}>-₹{productDiscountTotal.toFixed(2)}</span>
-                  </div>
-                </>
-              )}
-              <div className="summary-row" style={baseStyles.summaryRow}>
-                <span>Subtotal:</span>
-                <span>₹{subtotal.toFixed(2)}</span>
-              </div>
-
-              {discountAmount > 0 && (
-                <>
-                  <div className="summary-row" style={baseStyles.summaryRow}>
-                    <span>
-                      Discount
-                      {discount > 0 && (
-                        <span style={{ fontSize: '8px', color: '#666' }}>
-                          {' '}({discount}{discountType === 'percentage' ? '%' : '₹'})
-                        </span>
-                      )}:
-                    </span>
-                    <span style={{ color: '#dc2626' }}>-₹{discountAmount.toFixed(2)}</span>
-                  </div>
-
-                  <div className="summary-row" style={baseStyles.summaryRow}>
-                    <span>After Discount:</span>
-                    <span>₹{(subtotal - discountAmount).toFixed(2)}</span>
-                  </div>
-                </>
-              )}
-
-              {tax > 0 && (
-                <div className="summary-row" style={baseStyles.summaryRow}>
-                  <span>
-                    Tax
-                    {tax > 0 && (
-                      <span style={{ fontSize: '8px', color: '#666' }}>
-                        {' '}({tax}{taxType === 'percentage' ? '%' : '₹'})
-                      </span>
-                    )}:
-                  </span>
-                  <span>+₹{taxAmount.toFixed(2)}</span>
-                </div>
-              )}
-
-              <div className="summary-row summary-row-total" style={{ ...baseStyles.summaryRow, ...baseStyles.summaryRowTotal }}>
-                <span>Total:</span>
-                <span>₹{total.toFixed(2)}</span>
-              </div>
             </div>
 
             <div className="payment-section" style={baseStyles.paymentSection}>
@@ -2846,20 +2846,6 @@ const handleWhatsAppShare = async () => {
               >
                 Exact Amount
               </button>
-            </div>
-
-            <div className="bill-footer" style={baseStyles.billFooter}>
-              <p style={baseStyles.billFooterP}>Thank you for your purchase!</p>
-              <p style={baseStyles.billFooterP}>Goods once sold not returnable</p>
-              <p style={baseStyles.billFooterP}>** Computer generated bill **</p>
-              {paymentMethod !== 'cash' && transactionId && (
-                <p style={baseStyles.billFooterP}>
-                  {paymentMethod.toUpperCase()}: {transactionId}
-                </p>
-              )}
-              <div style={{ marginTop: '5px', paddingTop: '3px', borderTop: '1px dotted #ccc', fontSize: '8px', color: '#666' }}>
-                Bill created by: {createdBy}
-              </div>
             </div>
           </div>
 

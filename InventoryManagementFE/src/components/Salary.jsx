@@ -103,7 +103,7 @@ export default function Salary() {
     doc.setFontSize(20);
     doc.setTextColor(56, 189, 248);
     doc.setFont("helvetica", "bold");
-    doc.text("AVVA INVENTORY", pageW / 2, 16, { align: "center" });
+    doc.text("LUCKY AQUARIUM", pageW / 2, 16, { align: "center" });
 
     // Sub title
     doc.setFontSize(9);
@@ -473,7 +473,7 @@ export default function Salary() {
             <div style={{ background: "linear-gradient(135deg, #1e293b, #0f172a)", padding: "24px", color: "#fff", borderBottom: "2px solid #334155" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: "22px", color: "#38bdf8" }}>AVVA INVENTORY</h2>
+                  <h2 style={{ margin: 0, fontSize: "22px", color: "#38bdf8" }}>LUCKY AQUARIUM</h2>
                   <div style={{ fontSize: "12px", color: "#94a3b8" }}>OFFICIAL SALARY PAYSLIP</div>
                 </div>
                 <button onClick={() => setShowPayslipModal(false)} style={styles.modalClose}>×</button>
