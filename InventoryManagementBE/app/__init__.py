@@ -62,7 +62,7 @@ def create_app():
                     db.session.add(LoginModel(
                         email='admin@luckyaquarium.com',
                         username='Admin',
-                        password='password123'
+                        password='Admin@123'
                     ))
                     db.session.commit()
                     print("[+] Seeded default SQLite demo admin user")
