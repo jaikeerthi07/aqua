@@ -1,6 +1,12 @@
 import axios from 'axios';
 
-export const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const isProd = process.env.NODE_ENV === 'production';
+export const BASE_URL =
+  process.env.REACT_APP_API_URL !== undefined && process.env.REACT_APP_API_URL !== ''
+    ? process.env.REACT_APP_API_URL
+    : isProd
+      ? ''
+      : 'http://localhost:5000';
 export const API_BASE_URL = `${BASE_URL}/api`;
 
 const api = axios.create({

@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 // LowStockPage.jsx
 import React, { useEffect, useState } from "react";
 import { 
@@ -9,7 +10,7 @@ import { saveAs } from "file-saver";
 import { useNavigate } from "react-router-dom";
 import { leftAlignWorksheet } from "../utils/exportUtils";
 
-const API_URL = "http://localhost:5000/api/products";
+const API_URL = `${_API_ORIGIN}/api/products`;
 
 export default function LowStockPage() {
   const navigate = useNavigate();

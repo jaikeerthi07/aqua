@@ -1,0 +1,1 @@
+-r InventoryManagementBE/requirements.txt

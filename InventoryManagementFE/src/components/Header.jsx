@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -6,7 +7,7 @@ import {
   FaClock, FaCheckCircle, FaCheck,
 } from "react-icons/fa";
 
-const API = "http://localhost:5000/api";
+const API = `${_API_ORIGIN}/api`;
 
 const formatDate = (d) => {
   if (!d) return "—";

@@ -13,6 +13,7 @@ from app.models.usertype import UserType
 from app.models.enquiry import Enquiry
 from app.models.salary import SalaryStructure, Payroll
 from app.models.customer import Customer
+from app.models.current_company import Company
 
 __all__ = [
     'Attendance',

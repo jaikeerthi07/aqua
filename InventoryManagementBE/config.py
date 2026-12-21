@@ -2,16 +2,24 @@ import os
 from datetime import timedelta
 
 class Config:
-    # MySQL configuration
+    # Database configuration (uses SQLite on Vercel, MySQL locally)
     BASE_DIR = os.path.abspath(os.path.dirname(__file__))
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        'DATABASE_URL',
-        'mysql+pymysql://root:jaikeerthi07a@localhost:3306/lucky_aquarium'
-    )
+    IS_VERCEL = bool(os.environ.get('VERCEL') or os.environ.get('USE_SQLITE'))
+    if IS_VERCEL:
+        SQLALCHEMY_DATABASE_URI = os.environ.get(
+            'DATABASE_URL',
+            'sqlite:////tmp/lucky_aquarium.db'
+        )
+        UPLOAD_FOLDER = '/tmp/uploads'
+    else:
+        SQLALCHEMY_DATABASE_URI = os.environ.get(
+            'DATABASE_URL',
+            'mysql+pymysql://root:jaikeerthi07a@localhost:3306/lucky_aquarium'
+        )
+        UPLOAD_FOLDER = os.path.join(os.getcwd(), 'uploads')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # File upload configuration
-    UPLOAD_FOLDER = os.path.join(os.getcwd(), 'uploads')
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'pdf', 'docx', 'xlsx'}
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB max file size
     

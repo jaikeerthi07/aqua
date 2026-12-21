@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
@@ -21,7 +22,7 @@ import {
   FaUserTie
 } from "react-icons/fa";
 
-const API_BASE_URL = "http://localhost:5000/api";
+const API_BASE_URL = `${_API_ORIGIN}/api`;
 
 export default function Attendance() {
   const [activeTab, setActiveTab] = useState("scanner"); // scanner, dashboard, history, reports

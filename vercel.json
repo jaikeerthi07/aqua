@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "buildCommand": "cd InventoryManagementFE && npm install && npm run build",
+  "outputDirectory": "InventoryManagementFE/build",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/bill/(.*)",
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/((?!api/|bill/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

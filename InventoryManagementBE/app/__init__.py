@@ -36,7 +36,7 @@ def create_app():
     CORS(
         app,
         supports_credentials=True,
-        origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        origins=["http://localhost:3000", "http://127.0.0.1:3000", r"https://.*\.vercel\.app"],
         methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
         allow_headers=["Content-Type", "Authorization", "X-Requested-With", "Accept", "Origin"],
         expose_headers=["Content-Type", "Authorization", "Content-Disposition"],
@@ -44,6 +44,30 @@ def create_app():
 
     # Import models so Flask-Migrate detects them
     from app import models
+
+    # Ensure tables and demo seed exist when running with SQLite (Vercel)
+    with app.app_context():
+        try:
+            db_uri = app.config.get('SQLALCHEMY_DATABASE_URI', '')
+            if db_uri.startswith('sqlite:'):
+                import os
+                os.makedirs(app.config.get('UPLOAD_FOLDER', '/tmp/uploads'), exist_ok=True)
+                db.create_all()
+                from app.models.login import login as LoginModel
+                from app.models.usertype import UserType
+                if not UserType.query.filter_by(name='Admin').first():
+                    db.session.add(UserType(name='Admin', permissions='{}'))
+                    db.session.commit()
+                if not LoginModel.query.first():
+                    db.session.add(LoginModel(
+                        email='admin@luckyaquarium.com',
+                        username='Admin',
+                        password='password123'
+                    ))
+                    db.session.commit()
+                    print("[+] Seeded default SQLite demo admin user")
+        except Exception as e:
+            print(f"SQLite init/seed info: {e}")
 
     # Auto-add new break columns to attendance table if missing
     with app.app_context():

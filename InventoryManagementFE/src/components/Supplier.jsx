@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect } from 'react';
 import { Eye, Edit, Trash2 } from 'lucide-react';
 import { ActionButton, ActionGroup } from './ActionButtons';
@@ -65,7 +66,7 @@ const SupplierPage = () => {
   const [searchField, setSearchField] = useState('all');
 
   // Base URL for API
-  const BASE_URL = 'http://localhost:5000';
+  const BASE_URL = _API_ORIGIN;
 
   // Check authentication status on mount
   useEffect(() => {

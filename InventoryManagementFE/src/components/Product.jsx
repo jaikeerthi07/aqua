@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 // ItemsPage.jsx
 import React, { useEffect, useState, useRef } from "react";
 import { 
@@ -11,9 +12,9 @@ import { formatDate } from "../utils/dateUtils";
 import { leftAlignWorksheet } from "../utils/exportUtils";
 import { ActionButton, ActionGroup } from "./ActionButtons";
 
-const API_URL = "http://localhost:5000/api/products";
-const SUPPLIER_API_URL = "http://localhost:5000/api";
-const BILLING_API_URL = "http://localhost:5000/api/billing";
+const API_URL = `${_API_ORIGIN}/api/products`;
+const SUPPLIER_API_URL = `${_API_ORIGIN}/api`;
+const BILLING_API_URL = `${_API_ORIGIN}/api/billing`;
 
 const PRODUCT_TYPES = [
   "Food",

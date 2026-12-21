@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect } from 'react';
 
 const ItemsListPage = () => {
@@ -27,7 +28,7 @@ const ItemsListPage = () => {
   const [exportLoading, setExportLoading] = useState(false);
   
   // Base URL for API
-  const BASE_URL = 'http://localhost:5000';
+  const BASE_URL = _API_ORIGIN;
 
   // Get current date for defaults
   const currentDate = new Date();

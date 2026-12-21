@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   PhoneCall,
@@ -30,7 +31,7 @@ import autoTable from "jspdf-autotable";
 import { leftAlignWorksheet } from "../utils/exportUtils";
 import { ActionButton, ActionGroup } from "./ActionButtons";
 
-const API = "http://localhost:5000/api";
+const API = `${_API_ORIGIN}/api`;
 
 const formatDate = (d) => {
   if (!d) return "—";

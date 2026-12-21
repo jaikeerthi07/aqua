@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 // ItemsByTypePage.jsx
 import React, { useEffect, useState } from "react";
 import { 
@@ -10,7 +11,7 @@ import { saveAs } from "file-saver";
 import { leftAlignWorksheet } from "../utils/exportUtils";
 import { ActionButton, ActionGroup } from "./ActionButtons";
 
-const API_URL = "http://localhost:5000/api/products";
+const API_URL = `${_API_ORIGIN}/api/products`;
 const ITEMS_PER_PAGE = 9;
 
 export default function ItemsByTypePage() {

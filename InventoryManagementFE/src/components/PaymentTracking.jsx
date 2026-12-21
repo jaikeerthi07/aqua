@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect } from 'react';
 import { CreditCard, Eye, Trash2 } from 'lucide-react';
 import { formatDate } from '../utils/dateUtils';
@@ -28,7 +29,7 @@ const PaymentTracking = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(10);
   
-  const BASE_URL = 'http://localhost:5000';
+  const BASE_URL = _API_ORIGIN;
 
   // Check authentication
   useEffect(() => {

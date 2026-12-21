@@ -1,3 +1,4 @@
+import { BASE_URL as _API_ORIGIN } from '../utils/api';
 import React, { useState, useEffect } from 'react';
 
 const SupplierDuplicatePage = () => {
@@ -27,7 +28,7 @@ const SupplierDuplicatePage = () => {
   const [itemsPerPage] = useState(10);
 
   // Base URL for API
-  const BASE_URL = 'http://localhost:5000';
+  const BASE_URL = _API_ORIGIN;
 
   // Check authentication status on mount
   useEffect(() => {
